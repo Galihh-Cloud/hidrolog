@@ -19,6 +19,7 @@ if (!isset($_SESSION['id_user'])){
         <a href="tanaman.php">Data Tanaman</a> |
         <a href="instalasi.php">Instalasi</a> |
         <a href="batch.php">Batch Tanam</a> |
+        <a href="monitoring.php">Monitoring</a> |
         <a href="../auth/logout.php">Logout</a>
     </nav>
     <hr>
