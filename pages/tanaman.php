@@ -84,19 +84,32 @@ $result_tanaman = mysqli_query($conn, "SELECT * FROM tanaman ORDER BY id_tanaman
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Data Tanaman - HydroLog</title>
+    <title>Data Tanaman - Hydrolog</title>
+    <link rel="stylesheet" href="../assets/css/style.css">
 </head>
 <body>
+    <header class="app-header">
+        <div class="header-inner">
+            <a class="brand" href="dashboard.php">
+                <span class="brand-mark" aria-hidden="true">♧</span>
+                <span class="brand-name">Hydro<span>log</span><small>MANAJEMEN &amp; TRACEABILITY</small></span>
+            </a>
+            <div class="header-actions">
+                <span class="user-chip"><?= htmlspecialchars($_SESSION['nama'], ENT_QUOTES, 'UTF-8'); ?> · <?= htmlspecialchars($_SESSION['role'], ENT_QUOTES, 'UTF-8'); ?></span>
+                <a class="logout-link" href="../auth/logout.php">Keluar</a>
+            </div>
+        </div>
+        <nav class="app-nav" aria-label="Navigasi utama">
+            <a href="dashboard.php">Ringkasan</a>
+            <a href="batch.php">Batch Tanam</a>
+            <a href="monitoring.php">Monitoring Nutrisi</a>
+            <a href="tanaman.php" aria-current="page">Data Tanaman</a>
+            <a href="instalasi.php">Instalasi Kebun</a>
+        </nav>
+    </header>
+    <main class="page-content">
     <h1>Data Master Tanaman</h1>
-    <nav>
-        <a href="dashboard.php">Dashboard</a> |
-        <a href="tanaman.php">Data Tanaman</a> |
-        <a href="instalasi.php">Instalasi</a> |
-        <a href="batch.php">Batch Tanam</a> |
-        <a href="monitoring.php">Monitoring</a> |
-        <a href="../auth/logout.php">Logout</a>
-    </nav>
-    <hr>
+    <p>Atur jenis tanaman dan parameter pertumbuhan hidroponik yang ideal.</p>
 
     <!-- NOTIFIKASI SUKSES / ERROR -->
     <?php if (isset($_GET['pesan'])): ?>
@@ -177,5 +190,6 @@ $result_tanaman = mysqli_query($conn, "SELECT * FROM tanaman ORDER BY id_tanaman
             <?php endwhile; ?>
         </tbody>
     </table>
+    </main>
 </body>
 </html>

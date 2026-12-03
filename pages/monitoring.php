@@ -63,19 +63,32 @@ $result_monitoring = mysqli_query($conn, "SELECT m.*, b.id_batch, t.nama_tanaman
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Monitoring Nutrisi - HydroLog</title>
+    <title>Monitoring Nutrisi - Hydrolog</title>
+    <link rel="stylesheet" href="../assets/css/style.css">
 </head>
 <body>
-    <h1>Monitoring Nutrisi & Lingkungan Harian</h1>
-    <nav>
-        <a href="dashboard.php">Dashboard</a> |
-        <a href="tanaman.php">Data Tanaman</a> |
-        <a href="instalasi.php">Instalasi</a> |
-        <a href="batch.php">Batch Tanam</a> |
-        <a href="monitoring.php">Monitoring</a> |
-        <a href="../auth/logout.php">Logout</a>
-    </nav>
-    <hr>
+    <header class="app-header">
+        <div class="header-inner">
+            <a class="brand" href="dashboard.php">
+                <span class="brand-mark" aria-hidden="true">♧</span>
+                <span class="brand-name">Hydro<span>log</span><small>MANAJEMEN &amp; TRACEABILITY</small></span>
+            </a>
+            <div class="header-actions">
+                <span class="user-chip"><?= htmlspecialchars($_SESSION['nama'], ENT_QUOTES, 'UTF-8'); ?> · <?= htmlspecialchars($_SESSION['role'], ENT_QUOTES, 'UTF-8'); ?></span>
+                <a class="logout-link" href="../auth/logout.php">Keluar</a>
+            </div>
+        </div>
+        <nav class="app-nav" aria-label="Navigasi utama">
+            <a href="dashboard.php">Ringkasan</a>
+            <a href="batch.php">Batch Tanam</a>
+            <a href="monitoring.php" aria-current="page">Monitoring Nutrisi</a>
+            <a href="tanaman.php">Data Tanaman</a>
+            <a href="instalasi.php">Instalasi Kebun</a>
+        </nav>
+    </header>
+    <main class="page-content">
+    <h1>Monitoring Nutrisi &amp; Lingkungan Harian</h1>
+    <p>Catat kondisi air dan pastikan parameter nutrisi tetap sesuai kebutuhan tanaman.</p>
 
     <?php if (isset($_GET['pesan'])): ?>
         <p style="color: green;">
@@ -165,5 +178,6 @@ $result_monitoring = mysqli_query($conn, "SELECT m.*, b.id_batch, t.nama_tanaman
             <?php endwhile; ?>
         </tbody>
     </table>
+    </main>
 </body>
 </html>
