@@ -161,7 +161,8 @@ $result_instalasi = mysqli_query($conn, "SELECT instalasi.*, sistem_hidroponik.n
 
     <!-- TABEL DAFTAR INSTALASI -->
     <h3>Daftar Instalasi</h3>
-    <table border="1" cellpadding="8" cellspacing="0">
+    <div class="data-table-wrap">
+    <table class="data-table data-table-compact">
         <thead>
             <tr>
                 <th>No</th>
@@ -181,13 +182,14 @@ $result_instalasi = mysqli_query($conn, "SELECT instalasi.*, sistem_hidroponik.n
                 <td><?= $row['kapasitas_lubang']; ?> lubang</td>
                 <td><?= htmlspecialchars($row['nama_sistem']); ?></td>
                 <td>
-                    <a href="instalasi.php?edit=<?= $row['id_instalasi']; ?>">Edit</a> |
+                    <a href="instalasi.php?edit=<?= $row['id_instalasi']; ?>">Edit</a>
                     <a href="instalasi.php?hapus=<?= $row['id_instalasi']; ?>" onclick="return confirm('Yakin ingin menghapus instalasi ini?');">Hapus</a>
                 </td>
             </tr>
             <?php endwhile; ?>
         </tbody>
     </table>
+    </div>
     </main>
 </body>
 </html>

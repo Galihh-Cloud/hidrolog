@@ -163,7 +163,8 @@ $result_tanaman = mysqli_query($conn, "SELECT * FROM tanaman ORDER BY id_tanaman
 
     <!--TABEL DAFTAR TANAMAN -->
     <h3>Daftar Tanaman</h3>
-    <table border="1" cellpadding="8" cellspacing="0">
+    <div class="data-table-wrap">
+    <table class="data-table data-table-compact">
         <thead>
             <tr>
                 <th>No</th>
@@ -183,13 +184,14 @@ $result_tanaman = mysqli_query($conn, "SELECT * FROM tanaman ORDER BY id_tanaman
                 <td><?= $row['ph_min']; ?> - <?= $row['ph_max']; ?></td>
                 <td><?= $row['ppm_min']; ?> - <?= $row['ppm_max']; ?> ppm</td>
                 <td>
-                    <a href="tanaman.php?edit=<?= $row['id_tanaman']; ?>">Edit</a> |
+                    <a href="tanaman.php?edit=<?= $row['id_tanaman']; ?>">Edit</a>
                     <a href="tanaman.php?hapus=<?= $row['id_tanaman']; ?>" onclick="return confirm('Yakin ingin menghapus tanaman ini?');">Hapus</a>
                 </td>
             </tr>
             <?php endwhile; ?>
         </tbody>
     </table>
+    </div>
     </main>
 </body>
 </html>

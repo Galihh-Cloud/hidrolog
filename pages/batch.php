@@ -219,7 +219,8 @@ $result_batch     = mysqli_query($conn, "SELECT batch_tanam.*, tanaman.nama_tana
 
     <!-- TABEL DAFTAR BATCH TANAM -->
     <h3>Daftar Batch Tanam</h3>
-    <table border="1" cellpadding="8" cellspacing="0">
+    <div class="data-table-wrap">
+    <table class="data-table data-table-wide data-table-batch">
         <thead>
             <tr>
                 <th>ID Batch</th>
@@ -243,15 +244,16 @@ $result_batch     = mysqli_query($conn, "SELECT batch_tanam.*, tanaman.nama_tana
                 <td><?= $row['tgl_tanam']; ?></td>
                 <td><strong><?= $row['estimasi_panen']; ?></strong></td>
                 <td><?= $row['jumlah_bibit']; ?> bibit</td>
-                <td><?= htmlspecialchars($row['status']); ?></td>
+                <td><span class="table-status <?= in_array($row['status'], ['Panen', 'Selesai'], true) ? 'is-complete' : ''; ?>"><?= htmlspecialchars($row['status']); ?></span></td>
                 <td>
-                    <a href="batch.php?edit=<?= $row['id_batch']; ?>">Edit</a> |
+                    <a href="batch.php?edit=<?= $row['id_batch']; ?>">Edit</a>
                     <a href="batch.php?hapus=<?= $row['id_batch']; ?>" onclick="return confirm('Yakin ingin menghapus batch ini?');">Hapus</a>
                 </td>
             </tr>
             <?php endwhile; ?>
         </tbody>
     </table>
+    </div>
     </main>
 </body>
 </html>

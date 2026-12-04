@@ -138,7 +138,8 @@ $result_monitoring = mysqli_query($conn, "SELECT m.*, b.id_batch, t.nama_tanaman
 
     <!-- TABEL RIWAYAT MONITORING -->
     <h3>Riwayat Pengecekan Nutrisi</h3>
-    <table border="1" cellpadding="8" cellspacing="0">
+    <div class="data-table-wrap">
+    <table class="data-table data-table-wide data-table-monitoring">
         <thead>
             <tr>
                 <th>Waktu Cek</th>
@@ -165,9 +166,9 @@ $result_monitoring = mysqli_query($conn, "SELECT m.*, b.id_batch, t.nama_tanaman
                 <td><?= $row['suhu_air']; ?> °C</td>
                 <td>
                     <?php if ($ideal): ?>
-                        <strong style="color: green;">IDEAL</strong>
+                        <span class="table-status is-complete">IDEAL</span>
                     <?php else: ?>
-                        <strong style="color: red;">PERLU PENYESUAIAN</strong>
+                        <span class="table-status is-warning">PERLU PENYESUAIAN</span>
                     <?php endif; ?>
                 </td>
                 <td><?= htmlspecialchars($row['catatan']); ?></td>
@@ -178,6 +179,7 @@ $result_monitoring = mysqli_query($conn, "SELECT m.*, b.id_batch, t.nama_tanaman
             <?php endwhile; ?>
         </tbody>
     </table>
+    </div>
     </main>
 </body>
 </html>
