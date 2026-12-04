@@ -265,6 +265,7 @@ INSERT INTO `panen` (`id_panen`, `tgl_panen`, `berat_kg`, `grade`, `id_batch`) V
 
 CREATE TABLE `pelanggan` (
   `id_pelanggan` int NOT NULL,
+  `id_user` int DEFAULT NULL,
   `nama_pelanggan` varchar(100) NOT NULL,
   `kontak` varchar(20) DEFAULT NULL,
   `alamat` text,
@@ -275,9 +276,9 @@ CREATE TABLE `pelanggan` (
 -- Dumping data for table `pelanggan`
 --
 
-INSERT INTO `pelanggan` (`id_pelanggan`, `nama_pelanggan`, `kontak`, `alamat`, `jenis`) VALUES
-(1, 'Resto Sehat Bandung', '081234567890', 'Jl. Setiabudi No. 45, Bandung', 'Restoran'),
-(2, 'Pasar Modern Setiabudi', '081987654321', 'Jl. Dr. Setiabudi No. 120, Bandung', 'Pasar');
+INSERT INTO `pelanggan` (`id_pelanggan`, `id_user`, `nama_pelanggan`, `kontak`, `alamat`, `jenis`) VALUES
+(1, 3, 'GreenSalad Bistro', '081234567890', 'Jl. Setiabudi No. 45, Bandung', 'Restoran'),
+(2, NULL, 'Pasar Modern Setiabudi', '081987654321', 'Jl. Dr. Setiabudi No. 120, Bandung', 'Pasar');
 
 -- --------------------------------------------------------
 
@@ -425,7 +426,8 @@ CREATE TABLE `users` (
 
 INSERT INTO `users` (`id_user`, `nama`, `username`, `password`, `role`) VALUES
 (1, 'Admin HydroLog', 'admin', 'admin123', 'admin'),
-(2, 'Petani Budi', 'petani', 'petani123', 'petani');
+(2, 'Petani Budi', 'petani', 'petani123', 'petani'),
+(3, 'GreenSalad Bistro', 'resto_hijau', 'pelanggan123', 'pelanggan');
 
 --
 -- Indexes for dumped tables
@@ -507,7 +509,8 @@ ALTER TABLE `panen`
 -- Indexes for table `pelanggan`
 --
 ALTER TABLE `pelanggan`
-  ADD PRIMARY KEY (`id_pelanggan`);
+  ADD PRIMARY KEY (`id_pelanggan`),
+  ADD UNIQUE KEY `id_user` (`id_user`);
 
 --
 -- Indexes for table `pemakaian_bahan`
@@ -624,7 +627,7 @@ ALTER TABLE `tanaman`
 -- AUTO_INCREMENT for table `users`
 --
 ALTER TABLE `users`
-  MODIFY `id_user` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=3;
+  MODIFY `id_user` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=4;
 
 --
 -- Constraints for dumped tables
@@ -699,6 +702,12 @@ ALTER TABLE `pemakaian_bahan`
 ALTER TABLE `penjualan`
   ADD CONSTRAINT `penjualan_ibfk_1` FOREIGN KEY (`id_pelanggan`) REFERENCES `pelanggan` (`id_pelanggan`),
   ADD CONSTRAINT `penjualan_ibfk_2` FOREIGN KEY (`id_user`) REFERENCES `users` (`id_user`);
+
+--
+-- Constraints for table `pelanggan`
+--
+ALTER TABLE `pelanggan`
+  ADD CONSTRAINT `pelanggan_ibfk_1` FOREIGN KEY (`id_user`) REFERENCES `users` (`id_user`);
 
 --
 -- Constraints for table `petani`

@@ -10,12 +10,17 @@ if (isset($_POST['login'])){
     $query = mysqli_query($conn, "SELECT * FROM users WHERE username = '$username' AND password = '$password'");
     if (mysqli_num_rows($query) === 1){
         $users = mysqli_fetch_assoc($query);
-        $_SESSION['id_user'] = $users['id_user'];
-        $_SESSION['nama'] = $users['nama'];
-        $_SESSION['role'] = $users['role'];
+        if (in_array($users['role'], ['admin', 'petani', 'pelanggan'], true)) {
+            $_SESSION['id_user'] = $users['id_user'];
+            $_SESSION['nama'] = $users['nama'];
+            $_SESSION['role'] = $users['role'];
 
-        header("Location: ../pages/dashboard.php");
-        exit;
+            $destination = $users['role'] === 'pelanggan' ? '../pages/pelanggan.php' : '../pages/dashboard.php';
+            header("Location: " . $destination);
+            exit;
+        }
+
+        $error = "Role akun tidak dikenali!";
     } else{
         $error = "Username atau password salah!";
     }
@@ -28,7 +33,7 @@ if (isset($_POST['login'])){
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Masuk - Hydrolog</title>
-    <link rel="stylesheet" href="../assets/css/style.css">
+    <link rel="stylesheet" href="../assets/css/style.css?v=<?= filemtime(__DIR__ . '/../assets/css/style.css'); ?>">
 </head>
 <body class="login-page">
     <section class="login-story">
@@ -83,7 +88,7 @@ if (isset($_POST['login'])){
             </form>
             <aside class="login-hint">
                 <strong>Akun bawaan sistem</strong>
-                Administrator dan akun lain dapat menggunakan kredensial yang sudah disiapkan pada database.
+                Admin: admin / admin123 · Petani: petani / petani123 · Pelanggan: resto_hijau / pelanggan123
             </aside>
         </section>
     </main>

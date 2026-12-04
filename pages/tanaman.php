@@ -1,11 +1,7 @@
 <?php
-session_start();
+require_once '../auth/role_guard.php';
+require_roles(['admin', 'petani'], '../auth/login.php', 'pelanggan.php');
 require '../config/koneksi.php';
-
-if (!isset($_SESSION['id_user'])){
-    header("Location: ../auth/login.php");
-    exit;
-}
 
 //tambah data (create)
 if (isset($_POST['tambah'])){
@@ -85,7 +81,7 @@ $result_tanaman = mysqli_query($conn, "SELECT * FROM tanaman ORDER BY id_tanaman
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Data Tanaman - Hydrolog</title>
-    <link rel="stylesheet" href="../assets/css/style.css">
+    <link rel="stylesheet" href="../assets/css/style.css?v=<?= filemtime(__DIR__ . '/../assets/css/style.css'); ?>">
 </head>
 <body>
     <header class="app-header">
