@@ -313,7 +313,12 @@ CREATE TABLE `penjualan` (
   `id_penjualan` int NOT NULL,
   `tanggal` datetime NOT NULL,
   `id_pelanggan` int NOT NULL,
-  `id_user` int NOT NULL
+  `id_user` int NOT NULL,
+  `status_pesanan` varchar(20) NOT NULL DEFAULT 'Diproses',
+  `kurir_pengiriman` varchar(100) DEFAULT NULL,
+  `nomor_resi` varchar(100) DEFAULT NULL,
+  `catatan_pengiriman` varchar(255) DEFAULT NULL,
+  `diperbarui_pada` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 --

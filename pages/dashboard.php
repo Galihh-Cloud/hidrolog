@@ -66,6 +66,7 @@ $stats = [
             <a href="monitoring.php">Monitoring Nutrisi</a>
             <a href="tanaman.php">Data Tanaman</a>
             <a href="instalasi.php">Instalasi Kebun</a>
+            <a href="pesanan.php">Pesanan</a>
         </nav>
     </header>
     <main class="page-content dashboard-content">
@@ -202,6 +203,12 @@ $stats = [
                     <h3>Instalasi Kebun</h3>
                     <p>Kelola unit instalasi, kapasitas, dan sistem hidroponik.</p>
                     <a href="instalasi.php">Kelola instalasi <span aria-hidden="true">→</span></a>
+                </article>
+                <article class="dashboard-card">
+                    <span class="card-icon" aria-hidden="true">▣</span>
+                    <h3>Pesanan</h3>
+                    <p>Perbarui status pesanan dan informasi pengiriman pelanggan.</p>
+                    <a href="pesanan.php">Kelola pesanan <span aria-hidden="true">→</span></a>
                 </article>
             </div>
         </section>
