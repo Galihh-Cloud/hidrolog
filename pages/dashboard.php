@@ -4,7 +4,7 @@ require_roles(['admin', 'petani'], '../auth/login.php', 'pelanggan.php');
 
 require '../config/koneksi.php';
 
-$active_batches = mysqli_query($conn, "SELECT COUNT(*) AS total FROM batch_tanam WHERE status NOT IN ('Panen', 'Selesai')");
+$active_batches = mysqli_query($conn, "SELECT COUNT(*) AS total FROM batch_tanam WHERE status IN ('Semai', 'Tumbuh')");
 $plant_count = mysqli_query($conn, "SELECT COUNT(*) AS total FROM tanaman");
 $installation_count = mysqli_query($conn, "SELECT COUNT(*) AS total FROM instalasi");
 $monitoring_count = mysqli_query($conn, "SELECT COUNT(*) AS total FROM monitoring_nutrisi");
@@ -60,15 +60,18 @@ $stats = [
                 <a class="logout-link" href="../auth/logout.php">Keluar</a>
             </div>
         </div>
-       <nav class="app-nav" aria-label="Navigasi utama">
+        <nav class="app-nav" aria-label="Navigasi utama">
             <a href="dashboard.php" aria-current="page">Ringkasan</a>
             <a href="batch.php">Batch Tanam</a>
+            <a href="panen.php">Panen</a>
             <a href="monitoring.php">Monitoring Nutrisi</a>
-            <a href="bahan.php">Bahan Kebun</a>
+            <a href="bahan.php">Inventaris Bahan</a>
+            <a href="pemakaian.php">Pemakaian Bahan</a>
             <a href="hama.php">Hama &amp; Penyakit</a>
-            <a href="panen.php">Data Panen</a>
             <a href="tanaman.php">Data Tanaman</a>
+            <a href="sistem.php">Sistem Hidroponik</a>
             <a href="instalasi.php">Instalasi Kebun</a>
+            <a href="pelanggan_admin.php">Data Pelanggan</a>
             <a href="pesanan.php">Pesanan</a>
         </nav>
     </header>
@@ -129,7 +132,7 @@ $stats = [
                                 <tr><td class="dashboard-empty" colspan="4">Belum ada batch tanam. Mulai siklus pertama Anda.</td></tr>
                             <?php else: ?>
                                 <?php while ($batch = mysqli_fetch_assoc($recent_batches)): ?>
-                                    <?php $is_harvested = in_array($batch['status'], ['Panen', 'Selesai'], true); ?>
+                                    <?php $is_complete = in_array($batch['status'], ['Panen', 'Selesai'], true); ?>
                                     <tr>
                                         <td>
                                             <strong><?= htmlspecialchars($batch['nama_tanaman'], ENT_QUOTES, 'UTF-8'); ?></strong>
@@ -137,7 +140,7 @@ $stats = [
                                         </td>
                                         <td><?= htmlspecialchars($batch['nama_instalasi'], ENT_QUOTES, 'UTF-8'); ?></td>
                                         <td><?= $batch['estimasi_panen'] ? date('d/m/Y', strtotime($batch['estimasi_panen'])) : '—'; ?></td>
-                                        <td><span class="dashboard-status <?= $is_harvested ? 'is-complete' : 'is-active'; ?>"><?= htmlspecialchars($batch['status'] ?: 'Belum diatur', ENT_QUOTES, 'UTF-8'); ?></span></td>
+                                        <td><span class="dashboard-status <?= $is_complete ? 'is-complete' : 'is-active'; ?>"><?= htmlspecialchars($batch['status'] ?: 'Belum diatur', ENT_QUOTES, 'UTF-8'); ?></span></td>
                                     </tr>
                                 <?php endwhile; ?>
                             <?php endif; ?>
@@ -175,52 +178,6 @@ $stats = [
             </article>
         </section>
 
-        <section class="dashboard-modules" aria-label="Akses modul kebun">
-            <div class="dashboard-section-heading">
-                <div>
-                    <h2>Kelola Kebun</h2>
-                    <p>Akses cepat ke modul operasional Hydrolog.</p>
-                </div>
-            </div>
-            <div class="dashboard-grid">
-                <article class="dashboard-card">
-                    <span class="card-icon" aria-hidden="true">▦</span>
-                    <h3>Batch Tanam</h3>
-                    <p>Buat siklus tanam dan pantau estimasi waktu panen.</p>
-                    <a href="batch.php">Kelola batch <span aria-hidden="true">→</span></a>
-                </article>
-                <article class="dashboard-card">
-                    <span class="card-icon" aria-hidden="true">❖</span>
-                    <h3>Data Panen</h3>
-                    <p>Catat hasil panen batch dan pantau ketersediaan stok.</p>
-                    <a href="panen.php">Kelola panen <span aria-hidden="true">→</span></a>
-                </article>
-                <article class="dashboard-card">
-                    <span class="card-icon" aria-hidden="true">⌁</span>
-                    <h3>Monitoring Nutrisi</h3>
-                    <p>Catat pH, PPM, dan suhu air untuk menjaga tanaman.</p>
-                    <a href="monitoring.php">Catat kondisi <span aria-hidden="true">→</span></a>
-                </article>
-                <article class="dashboard-card">
-                    <span class="card-icon" aria-hidden="true">✿</span>
-                    <h3>Data Tanaman</h3>
-                    <p>Atur jenis tanaman dan standar parameter budidaya.</p>
-                    <a href="tanaman.php">Lihat tanaman <span aria-hidden="true">→</span></a>
-                </article>
-                <article class="dashboard-card">
-                    <span class="card-icon" aria-hidden="true">⌂</span>
-                    <h3>Instalasi Kebun</h3>
-                    <p>Kelola unit instalasi, kapasitas, dan sistem hidroponik.</p>
-                    <a href="instalasi.php">Kelola instalasi <span aria-hidden="true">→</span></a>
-                </article>
-                <article class="dashboard-card">
-                    <span class="card-icon" aria-hidden="true">▣</span>
-                    <h3>Pesanan</h3>
-                    <p>Perbarui status pesanan dan informasi pengiriman pelanggan.</p>
-                    <a href="pesanan.php">Kelola pesanan <span aria-hidden="true">→</span></a>
-                </article>
-            </div>
-        </section>
     </main>
 </body>
 </html>

@@ -1,0 +1,133 @@
+<?php
+session_start();
+require '../config/koneksi.php';
+
+if (empty($_SESSION['csrf_token'])) {
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+}
+
+$error = '';
+$name = '';
+$username = '';
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['register'])) {
+    $token = isset($_POST['csrf_token']) ? (string) $_POST['csrf_token'] : '';
+    $name = trim((string) ($_POST['nama'] ?? ''));
+    $username = trim((string) ($_POST['username'] ?? ''));
+    $password = (string) ($_POST['password'] ?? '');
+    $password_confirmation = (string) ($_POST['password_confirmation'] ?? '');
+
+    if (!hash_equals($_SESSION['csrf_token'], $token)) {
+        $error = 'Sesi formulir tidak valid. Muat ulang halaman lalu coba kembali.';
+    } elseif (preg_match('/^.{1,100}$/u', $name) !== 1) {
+        $error = 'Nama wajib diisi dan maksimal 100 karakter.';
+    } elseif (preg_match('/^[A-Za-z0-9._-]{3,50}$/', $username) !== 1) {
+        $error = 'Nama pengguna harus 3–50 karakter dan hanya boleh berisi huruf, angka, titik, garis bawah, atau tanda hubung.';
+    } elseif (strlen($password) < 8 || strlen($password) > 72) {
+        $error = 'Kata sandi harus terdiri dari 8–72 karakter.';
+    } elseif ($password !== $password_confirmation) {
+        $error = 'Konfirmasi kata sandi tidak cocok.';
+    } else {
+        try {
+            mysqli_begin_transaction($conn);
+
+            $password_hash = password_hash($password, PASSWORD_DEFAULT);
+            $user_statement = mysqli_prepare(
+                $conn,
+                "INSERT INTO users (nama, username, password, role) VALUES (?, ?, ?, 'pelanggan')"
+            );
+            if (!$user_statement) {
+                throw new RuntimeException(mysqli_error($conn));
+            }
+            mysqli_stmt_bind_param($user_statement, 'sss', $name, $username, $password_hash);
+            if (!mysqli_stmt_execute($user_statement)) {
+                throw new RuntimeException(mysqli_stmt_error($user_statement));
+            }
+            $id_user = mysqli_insert_id($conn);
+            mysqli_stmt_close($user_statement);
+
+            $profile_statement = mysqli_prepare(
+                $conn,
+                'INSERT INTO pelanggan (id_user, nama_pelanggan) VALUES (?, ?)'
+            );
+            if (!$profile_statement) {
+                throw new RuntimeException(mysqli_error($conn));
+            }
+            mysqli_stmt_bind_param($profile_statement, 'is', $id_user, $name);
+            if (!mysqli_stmt_execute($profile_statement)) {
+                throw new RuntimeException(mysqli_stmt_error($profile_statement));
+            }
+            mysqli_stmt_close($profile_statement);
+
+            mysqli_commit($conn);
+            session_regenerate_id(true);
+            $_SESSION['id_user'] = $id_user;
+            $_SESSION['nama'] = $name;
+            $_SESSION['role'] = 'pelanggan';
+
+            header('Location: ../pages/pelanggan.php');
+            exit;
+        } catch (mysqli_sql_exception $exception) {
+            mysqli_rollback($conn);
+            error_log('Gagal membuat akun pelanggan: ' . $exception->getMessage());
+            $error = (int) $exception->getCode() === 1062
+                ? 'Nama pengguna sudah dipakai. Silakan pilih nama pengguna lain.'
+                : 'Akun belum berhasil dibuat. Silakan coba kembali.';
+        } catch (RuntimeException $exception) {
+            mysqli_rollback($conn);
+            error_log('Gagal membuat akun pelanggan: ' . $exception->getMessage());
+            $error = 'Akun belum berhasil dibuat. Silakan coba kembali.';
+        }
+    }
+}
+?>
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Buat Akun - HydroLog</title>
+    <link rel="stylesheet" href="../assets/css/style.css?v=<?= filemtime(__DIR__ . '/../assets/css/style.css'); ?>">
+</head>
+<body class="login-page">
+    <section class="login-story">
+        <a class="brand login-brand" href="../index.php" aria-label="HydroLog beranda">
+            <span class="brand-mark" aria-hidden="true">
+                <svg viewBox="0 0 24 24" focusable="false"><path d="M19.5 4.5c-7 .2-11.8 3.8-11.8 9 0 2.5 1.7 4.3 4.1 4.3 5.1 0 7.5-6.2 7.7-13.3Z"></path><path d="m5 20 9.2-9.2"></path></svg>
+            </span>
+            <span class="brand-name">Hydro<span>log</span></span>
+        </a>
+        <div class="story-content">
+            <div class="story-copy">
+                <h1>Mulai pantau pesanan panen Anda.</h1>
+                <p>Buat akun pelanggan HydroLog untuk melihat profil dan riwayat pesanan Anda.</p>
+            </div>
+        </div>
+    </section>
+
+    <main class="login-area">
+        <section class="login-card register-card">
+            <img class="login-mascot" src="../assets/images/hydrolog-mascot.png" alt="" aria-hidden="true">
+            <p class="login-eyebrow">AKUN PELANGGAN</p>
+            <h2>Buat akun baru</h2>
+            <p class="login-description">Daftar untuk mengakses HydroLog</p>
+            <?php if ($error): ?>
+                <p class="login-error" role="alert"><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8'); ?></p>
+            <?php endif; ?>
+            <form method="POST" action="">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
+                <label for="nama">Nama lengkap</label>
+                <input id="nama" type="text" name="nama" autocomplete="name" maxlength="100" placeholder="Masukkan nama lengkap" value="<?= htmlspecialchars($name, ENT_QUOTES, 'UTF-8'); ?>" required>
+                <label for="username">Nama pengguna</label>
+                <input id="username" type="text" name="username" autocomplete="username" minlength="3" maxlength="50" placeholder="Buat nama pengguna" value="<?= htmlspecialchars($username, ENT_QUOTES, 'UTF-8'); ?>" required>
+                <label for="password">Kata sandi</label>
+                <input id="password" type="password" name="password" autocomplete="new-password" minlength="8" maxlength="72" placeholder="Minimal 8 karakter" required>
+                <label for="password_confirmation">Ulangi kata sandi</label>
+                <input id="password_confirmation" type="password" name="password_confirmation" autocomplete="new-password" minlength="8" maxlength="72" placeholder="Masukkan ulang kata sandi" required>
+                <button type="submit" name="register">Buat akun <span aria-hidden="true">→</span></button>
+            </form>
+            <p class="login-signup">Sudah punya akun? <a href="login.php">Masuk</a></p>
+        </section>
+    </main>
+</body>
+</html>

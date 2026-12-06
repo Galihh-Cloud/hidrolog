@@ -3,393 +3,256 @@ require_once '../auth/role_guard.php';
 require_roles(['admin', 'petani'], '../auth/login.php', 'pelanggan.php');
 require '../config/koneksi.php';
 
+if (empty($_SESSION['csrf_token'])) {
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+}
+
+$categories = ['Benih', 'Nutrisi', 'Media Tanam', 'Lainnya'];
 $error = '';
+$notice = isset($_GET['pesan']) && $_GET['pesan'] === 'berhasil_simpan'
+    ? 'Data bahan berhasil disimpan.'
+    : '';
 
-// 1. TAMBAH DATA BAHAN BARU (+ INSERT KE TABEL ANAK BENIH / NUTRISI / MEDIA_TANAM)
-if (isset($_POST['tambah_bahan'])) {
-    $nama_bahan   = mysqli_real_escape_string($conn, $_POST['nama_bahan']);
-    $kategori     = mysqli_real_escape_string($conn, $_POST['kategori']);
-    $satuan       = mysqli_real_escape_string($conn, $_POST['satuan']);
-    $stok         = (float) $_POST['stok'];
-    $harga_satuan = (float) $_POST['harga_satuan'];
-
-    mysqli_begin_transaction($conn);
-    try {
-        $q_bahan = "INSERT INTO bahan (nama_bahan, kategori, satuan, stok, harga_satuan)
-                    VALUES ('$nama_bahan', '$kategori', '$satuan', '$stok', '$harga_satuan')";
-        if (!mysqli_query($conn, $q_bahan)) {
-            throw new Exception(mysqli_error($conn));
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $token = isset($_POST['csrf_token']) ? (string) $_POST['csrf_token'] : '';
+    if (!hash_equals($_SESSION['csrf_token'], $token)) {
+        $error = 'Sesi formulir tidak valid. Muat ulang halaman lalu coba kembali.';
+    } elseif (isset($_POST['hapus_bahan'])) {
+        $id_bahan = isset($_POST['id_bahan']) ? (int) $_POST['id_bahan'] : 0;
+        try {
+            $delete = mysqli_prepare($conn, 'DELETE FROM bahan WHERE id_bahan = ?');
+            if ($id_bahan < 1 || !$delete) {
+                throw new RuntimeException(mysqli_error($conn));
+            }
+            mysqli_stmt_bind_param($delete, 'i', $id_bahan);
+            if (!mysqli_stmt_execute($delete)) {
+                throw new RuntimeException(mysqli_stmt_error($delete));
+            } elseif (mysqli_stmt_affected_rows($delete) === 0) {
+                throw new DomainException('Data bahan tidak ditemukan.');
+            }
+            mysqli_stmt_close($delete);
+        } catch (DomainException $exception) {
+            $error = $exception->getMessage();
+        } catch (Throwable $exception) {
+            error_log('Gagal menghapus bahan: ' . $exception->getMessage());
+            $error = 'Bahan tidak dapat dihapus karena mungkin sudah dipakai pada batch.';
         }
-        $id_bahan_baru = mysqli_insert_id($conn);
+    } elseif (isset($_POST['simpan_bahan'])) {
+        $id_bahan = isset($_POST['id_bahan']) ? (int) $_POST['id_bahan'] : 0;
+        $nama = isset($_POST['nama_bahan']) ? trim((string) $_POST['nama_bahan']) : '';
+        $kategori = isset($_POST['kategori']) ? trim((string) $_POST['kategori']) : '';
+        $satuan = isset($_POST['satuan']) ? trim((string) $_POST['satuan']) : '';
+        $stok = isset($_POST['stok']) ? (float) $_POST['stok'] : -1;
+        $harga = isset($_POST['harga_satuan']) ? (float) $_POST['harga_satuan'] : -1;
+        $varietas = isset($_POST['varietas']) ? trim((string) $_POST['varietas']) : '';
+        $daya_kecambah = isset($_POST['daya_kecambah']) ? (float) $_POST['daya_kecambah'] : -1;
+        $jenis_larutan = isset($_POST['jenis_larutan']) ? trim((string) $_POST['jenis_larutan']) : '';
+        $konsentrasi = isset($_POST['konsentrasi_ppm']) ? (int) $_POST['konsentrasi_ppm'] : -1;
+        $jenis_media = isset($_POST['jenis_media']) ? trim((string) $_POST['jenis_media']) : '';
+        $ukuran = isset($_POST['ukuran']) ? trim((string) $_POST['ukuran']) : '';
 
+        $invalid = $nama === '' || strlen($nama) > 100 || !in_array($kategori, $categories, true)
+            || $satuan === '' || strlen($satuan) > 20 || $stok < 0 || $harga < 0;
         if ($kategori === 'Benih') {
-            $varietas       = mysqli_real_escape_string($conn, $_POST['varietas']);
-            $daya_kecambah  = (float) $_POST['daya_kecambah'];
-            $q_sub = "INSERT INTO benih (id_bahan, varietas, daya_kecambah)
-                      VALUES ('$id_bahan_baru', '$varietas', '$daya_kecambah')";
+            $invalid = $invalid || $varietas === '' || strlen($varietas) > 100 || $daya_kecambah < 0 || $daya_kecambah > 100;
         } elseif ($kategori === 'Nutrisi') {
-            $jenis_larutan   = mysqli_real_escape_string($conn, $_POST['jenis_larutan']);
-            $konsentrasi_ppm = (int) $_POST['konsentrasi_ppm'];
-            $q_sub = "INSERT INTO nutrisi (id_bahan, jenis_larutan, konsentrasi_ppm)
-                      VALUES ('$id_bahan_baru', '$jenis_larutan', '$konsentrasi_ppm')";
+            $invalid = $invalid || $jenis_larutan === '' || strlen($jenis_larutan) > 100 || $konsentrasi < 0;
         } elseif ($kategori === 'Media Tanam') {
-            $jenis_media = mysqli_real_escape_string($conn, $_POST['jenis_media']);
-            $ukuran      = mysqli_real_escape_string($conn, $_POST['ukuran']);
-            $q_sub = "INSERT INTO media_tanam (id_bahan, jenis_media, ukuran)
-                      VALUES ('$id_bahan_baru', '$jenis_media', '$ukuran')";
+            $invalid = $invalid || $jenis_media === '' || strlen($jenis_media) > 100 || $ukuran === '' || strlen($ukuran) > 50;
+        }
+
+        if ($invalid) {
+            $error = 'Periksa kembali nama, kategori, satuan, stok, harga, dan detail jenis bahan.';
         } else {
-            throw new Exception("Kategori bahan tidak valid.");
-        }
+            try {
+                mysqli_begin_transaction($conn);
+                if ($id_bahan > 0) {
+                    $save = mysqli_prepare($conn, 'UPDATE bahan SET nama_bahan = ?, kategori = ?, satuan = ?, stok = ?, harga_satuan = ? WHERE id_bahan = ?');
+                    if (!$save) {
+                        throw new RuntimeException(mysqli_error($conn));
+                    }
+                    mysqli_stmt_bind_param($save, 'sssddi', $nama, $kategori, $satuan, $stok, $harga, $id_bahan);
+                } else {
+                    $save = mysqli_prepare($conn, 'INSERT INTO bahan (nama_bahan, kategori, satuan, stok, harga_satuan) VALUES (?, ?, ?, ?, ?)');
+                    if (!$save) {
+                        throw new RuntimeException(mysqli_error($conn));
+                    }
+                    mysqli_stmt_bind_param($save, 'sssdd', $nama, $kategori, $satuan, $stok, $harga);
+                }
+                if (!mysqli_stmt_execute($save)) {
+                    throw new RuntimeException(mysqli_stmt_error($save));
+                }
+                if ($id_bahan === 0) {
+                    $id_bahan = (int) mysqli_insert_id($conn);
+                }
+                mysqli_stmt_close($save);
 
-        if (!mysqli_query($conn, $q_sub)) {
-            throw new Exception(mysqli_error($conn));
-        }
+                foreach (['benih', 'nutrisi', 'media_tanam'] as $subtype_table) {
+                    $remove_subtype = mysqli_prepare($conn, "DELETE FROM `$subtype_table` WHERE id_bahan = ?");
+                    if (!$remove_subtype) {
+                        throw new RuntimeException(mysqli_error($conn));
+                    }
+                    mysqli_stmt_bind_param($remove_subtype, 'i', $id_bahan);
+                    if (!mysqli_stmt_execute($remove_subtype)) {
+                        throw new RuntimeException(mysqli_stmt_error($remove_subtype));
+                    }
+                    mysqli_stmt_close($remove_subtype);
+                }
 
-        mysqli_commit($conn);
-        header("Location: bahan.php?pesan=berhasil_bahan");
-        exit;
-    } catch (Exception $e) {
-        mysqli_rollback($conn);
-        $error = "Gagal menambah data bahan: " . $e->getMessage();
-    }
-}
-
-// 2. HAPUS DATA BAHAN
-if (isset($_GET['hapus_bahan'])) {
-    $id_hapus = (int) $_GET['hapus_bahan'];
-    mysqli_begin_transaction($conn);
-    try {
-        mysqli_query($conn, "DELETE FROM benih WHERE id_bahan = '$id_hapus'");
-        mysqli_query($conn, "DELETE FROM nutrisi WHERE id_bahan = '$id_hapus'");
-        mysqli_query($conn, "DELETE FROM media_tanam WHERE id_bahan = '$id_hapus'");
-        if (!mysqli_query($conn, "DELETE FROM bahan WHERE id_bahan = '$id_hapus'")) {
-            throw new Exception(mysqli_error($conn));
-        }
-        mysqli_commit($conn);
-        header("Location: bahan.php?pesan=hapus_bahan");
-        exit;
-    } catch (Exception $e) {
-        mysqli_rollback($conn);
-        $error = "Bahan tidak bisa dihapus karena sudah tercatat pada riwayat pemakaian batch.";
-    }
-}
-
-// 3. CATAT PEMAKAIAN BAHAN PER BATCH (+ OTOMATIS POTONG STOK DI PHP)
-if (isset($_POST['pakai_bahan'])) {
-    $id_batch = (int) $_POST['id_batch'];
-    $id_bahan = (int) $_POST['id_bahan'];
-    $jumlah   = (float) $_POST['jumlah'];
-    $tanggal  = mysqli_real_escape_string($conn, $_POST['tanggal']);
-
-    $q_cek = mysqli_query($conn, "SELECT nama_bahan, stok, satuan FROM bahan WHERE id_bahan = '$id_bahan'");
-    $d_cek = mysqli_fetch_assoc($q_cek);
-
-    if (!$d_cek) {
-        $error = "Data bahan tidak ditemukan.";
-    } elseif ($jumlah <= 0 || $jumlah > (float) $d_cek['stok']) {
-        $error = "Jumlah pemakaian melebihi stok tersedia (" . $d_cek['stok'] . " " . $d_cek['satuan'] . ")!";
-    } else {
-        mysqli_begin_transaction($conn);
-        try {
-            $q_pakai = "INSERT INTO pemakaian_bahan (id_batch, id_bahan, jumlah, tanggal)
-                        VALUES ('$id_batch', '$id_bahan', '$jumlah', '$tanggal')";
-            if (!mysqli_query($conn, $q_pakai)) {
-                throw new Exception(mysqli_error($conn));
+                if ($kategori === 'Benih') {
+                    $detail = mysqli_prepare($conn, 'INSERT INTO benih (id_bahan, varietas, daya_kecambah) VALUES (?, ?, ?)');
+                    if (!$detail) {
+                        throw new RuntimeException(mysqli_error($conn));
+                    }
+                    mysqli_stmt_bind_param($detail, 'isd', $id_bahan, $varietas, $daya_kecambah);
+                } elseif ($kategori === 'Nutrisi') {
+                    $detail = mysqli_prepare($conn, 'INSERT INTO nutrisi (id_bahan, jenis_larutan, konsentrasi_ppm) VALUES (?, ?, ?)');
+                    if (!$detail) {
+                        throw new RuntimeException(mysqli_error($conn));
+                    }
+                    mysqli_stmt_bind_param($detail, 'isi', $id_bahan, $jenis_larutan, $konsentrasi);
+                } elseif ($kategori === 'Media Tanam') {
+                    $detail = mysqli_prepare($conn, 'INSERT INTO media_tanam (id_bahan, jenis_media, ukuran) VALUES (?, ?, ?)');
+                    if (!$detail) {
+                        throw new RuntimeException(mysqli_error($conn));
+                    }
+                    mysqli_stmt_bind_param($detail, 'iss', $id_bahan, $jenis_media, $ukuran);
+                }
+                if (isset($detail)) {
+                    if (!mysqli_stmt_execute($detail)) {
+                        throw new RuntimeException(mysqli_stmt_error($detail));
+                    }
+                    mysqli_stmt_close($detail);
+                }
+                mysqli_commit($conn);
+                header('Location: bahan.php?pesan=berhasil_simpan');
+                exit;
+            } catch (Throwable $exception) {
+                mysqli_rollback($conn);
+                error_log('Gagal menyimpan bahan: ' . $exception->getMessage());
+                $error = 'Data bahan belum berhasil disimpan. Coba kembali.';
             }
-
-            $q_kurang = "UPDATE bahan SET stok = stok - $jumlah WHERE id_bahan = '$id_bahan'";
-            if (!mysqli_query($conn, $q_kurang)) {
-                throw new Exception(mysqli_error($conn));
-            }
-
-            mysqli_commit($conn);
-            header("Location: bahan.php?pesan=berhasil_pakai");
-            exit;
-        } catch (Exception $e) {
-            mysqli_rollback($conn);
-            $error = "Gagal mencatat pemakaian bahan: " . $e->getMessage();
         }
     }
 }
 
-// 4. HAPUS RIWAYAT PEMAKAIAN (+ KEMBALIKAN STOK)
-if (isset($_GET['hapus_pakai'])) {
-    $id_batch = (int) $_GET['batch'];
-    $id_bahan = (int) $_GET['bahan'];
-    $tanggal  = mysqli_real_escape_string($conn, $_GET['tgl']);
-
-    $q_detail = mysqli_query($conn, "SELECT jumlah FROM pemakaian_bahan
-                                     WHERE id_batch = '$id_batch' AND id_bahan = '$id_bahan' AND tanggal = '$tanggal'");
-    $d_detail = mysqli_fetch_assoc($q_detail);
-
-    if ($d_detail) {
-        $jumlah_kembali = (float) $d_detail['jumlah'];
-        mysqli_begin_transaction($conn);
-        try {
-            mysqli_query($conn, "DELETE FROM pemakaian_bahan
-                                 WHERE id_batch = '$id_batch' AND id_bahan = '$id_bahan' AND tanggal = '$tanggal'");
-            mysqli_query($conn, "UPDATE bahan SET stok = stok + $jumlah_kembali WHERE id_bahan = '$id_bahan'");
-            mysqli_commit($conn);
-            header("Location: bahan.php?pesan=hapus_pakai");
-            exit;
-        } catch (Exception $e) {
-            mysqli_rollback($conn);
-            $error = "Gagal menghapus riwayat pemakaian: " . $e->getMessage();
-        }
+$edit = null;
+if (isset($_GET['edit'])) {
+    $edit_id = (int) $_GET['edit'];
+    $edit_statement = mysqli_prepare(
+        $conn,
+        'SELECT b.*, be.varietas, be.daya_kecambah, n.jenis_larutan, n.konsentrasi_ppm,
+                m.jenis_media, m.ukuran
+         FROM bahan b
+         LEFT JOIN benih be ON be.id_bahan = b.id_bahan
+         LEFT JOIN nutrisi n ON n.id_bahan = b.id_bahan
+         LEFT JOIN media_tanam m ON m.id_bahan = b.id_bahan
+         WHERE b.id_bahan = ?'
+    );
+    if ($edit_statement) {
+        mysqli_stmt_bind_param($edit_statement, 'i', $edit_id);
+        mysqli_stmt_execute($edit_statement);
+        $edit_result = mysqli_stmt_get_result($edit_statement);
+        $edit = $edit_result ? mysqli_fetch_assoc($edit_result) : null;
+        mysqli_stmt_close($edit_statement);
     }
 }
-
-// 5. AMBIL DATA UNTUK TABEL & DROPDOWN
-$result_bahan = mysqli_query($conn, "SELECT b.*,
-                                            bn.varietas, bn.daya_kecambah,
-                                            n.jenis_larutan, n.konsentrasi_ppm,
-                                            m.jenis_media, m.ukuran
-                                     FROM bahan b
-                                     LEFT JOIN benih bn ON b.id_bahan = bn.id_bahan
-                                     LEFT JOIN nutrisi n ON b.id_bahan = n.id_bahan
-                                     LEFT JOIN media_tanam m ON b.id_bahan = m.id_bahan
-                                     ORDER BY b.id_bahan DESC");
-
-$result_bahan_dropdown = mysqli_query($conn, "SELECT id_bahan, nama_bahan, kategori, stok, satuan FROM bahan WHERE stok > 0 ORDER BY nama_bahan ASC");
-$result_batch = mysqli_query($conn, "SELECT batch_tanam.id_batch, tanaman.nama_tanaman, instalasi.nama_instalasi
-                                     FROM batch_tanam
-                                     JOIN tanaman ON batch_tanam.id_tanaman = tanaman.id_tanaman
-                                     JOIN instalasi ON batch_tanam.id_instalasi = instalasi.id_instalasi
-                                     WHERE batch_tanam.status != 'Selesai'
-                                     ORDER BY batch_tanam.id_batch DESC");
-
-$result_pemakaian = mysqli_query($conn, "SELECT pb.*, b.nama_bahan, b.satuan, b.kategori, t.nama_tanaman
-                                         FROM pemakaian_bahan pb
-                                         JOIN bahan b ON pb.id_bahan = b.id_bahan
-                                         JOIN batch_tanam bt ON pb.id_batch = bt.id_batch
-                                         JOIN tanaman t ON bt.id_tanaman = t.id_tanaman
-                                         ORDER BY pb.tanggal DESC, pb.id_batch DESC");
+$items = mysqli_query($conn, 'SELECT b.*, be.varietas, be.daya_kecambah, n.jenis_larutan, n.konsentrasi_ppm, m.jenis_media, m.ukuran
+                              FROM bahan b
+                              LEFT JOIN benih be ON be.id_bahan = b.id_bahan
+                              LEFT JOIN nutrisi n ON n.id_bahan = b.id_bahan
+                              LEFT JOIN media_tanam m ON m.id_bahan = b.id_bahan
+                              ORDER BY b.nama_bahan');
+if (!$items) {
+    die('Gagal memuat inventaris bahan: ' . htmlspecialchars(mysqli_error($conn), ENT_QUOTES, 'UTF-8'));
+}
 ?>
-
 <!DOCTYPE html>
 <html lang="id">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Bahan & Pemakaian - Hydrolog</title>
+    <title>Inventaris Bahan - Hydrolog</title>
     <link rel="stylesheet" href="../assets/css/style.css?v=<?= filemtime(__DIR__ . '/../assets/css/style.css'); ?>">
 </head>
 <body>
     <header class="app-header">
         <div class="header-inner">
-            <a class="brand" href="dashboard.php">
-                <span class="brand-mark" aria-hidden="true">♧</span>
-                <span class="brand-name">Hydro<span>log</span><small>MANAJEMEN &amp; TRACEABILITY</small></span>
-            </a>
-            <div class="header-actions">
-                <span class="user-chip"><?= htmlspecialchars($_SESSION['nama'], ENT_QUOTES, 'UTF-8'); ?> · <?= htmlspecialchars($_SESSION['role'], ENT_QUOTES, 'UTF-8'); ?></span>
-                <a class="logout-link" href="../auth/logout.php">Keluar</a>
-            </div>
+            <a class="brand" href="dashboard.php"><span class="brand-mark" aria-hidden="true">♧</span><span class="brand-name">Hydro<span>log</span><small>MANAJEMEN &amp; TRACEABILITY</small></span></a>
+            <div class="header-actions"><span class="user-chip"><?= htmlspecialchars($_SESSION['nama'], ENT_QUOTES, 'UTF-8'); ?> · <?= htmlspecialchars($_SESSION['role'], ENT_QUOTES, 'UTF-8'); ?></span><a class="logout-link" href="../auth/logout.php">Keluar</a></div>
         </div>
         <nav class="app-nav" aria-label="Navigasi utama">
-            <a href="dashboard.php">Ringkasan</a>
-            <a href="batch.php">Batch Tanam</a>
-            <a href="monitoring.php">Monitoring Nutrisi</a>
-            <a href="bahan.php" aria-current="page">Bahan Kebun</a>
-            <a href="hama.php">Hama &amp; Penyakit</a>
-            <a href="panen.php">Data Panen</a>
-            <a href="tanaman.php">Data Tanaman</a>
-            <a href="instalasi.php">Instalasi Kebun</a>
-            <a href="pesanan.php">Pesanan</a>
+            <a href="dashboard.php">Ringkasan</a><a href="batch.php">Batch Tanam</a><a href="panen.php">Panen</a><a href="monitoring.php">Monitoring Nutrisi</a><a href="bahan.php" aria-current="page">Inventaris Bahan</a><a href="pemakaian.php">Pemakaian Bahan</a><a href="hama.php">Hama &amp; Penyakit</a><a href="tanaman.php">Data Tanaman</a><a href="sistem.php">Sistem Hidroponik</a><a href="instalasi.php">Instalasi Kebun</a><a href="pelanggan_admin.php">Data Pelanggan</a><a href="pesanan.php">Pesanan</a>
         </nav>
     </header>
-
     <main class="page-content">
-        <h1>Inventaris Bahan &amp; Pemakaian Batch</h1>
-        <p>Kelola stok benih, nutrisi, dan media tanam serta catat pemakaiannya pada setiap siklus tanam.</p>
+        <h1>Inventaris bahan</h1>
+        <p>Kelola stok benih, nutrisi, media tanam, dan bahan operasional kebun.</p>
+        <?php if ($error): ?><p class="form-message is-error" role="alert"><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8'); ?></p><?php endif; ?>
+        <?php if ($notice): ?><p class="form-message is-success" role="status"><?= htmlspecialchars($notice, ENT_QUOTES, 'UTF-8'); ?></p><?php endif; ?>
 
-        <?php if (isset($_GET['pesan'])): ?>
-            <p style="color: green;">
-                <?php
-                if ($_GET['pesan'] == 'berhasil_bahan') echo "Data bahan baru beserta detail kategorinya berhasil disimpan!";
-                elseif ($_GET['pesan'] == 'hapus_bahan') echo "Data bahan berhasil dihapus!";
-                elseif ($_GET['pesan'] == 'berhasil_pakai') echo "Pemakaian bahan tercatat dan stok otomatis berkurang!";
-                elseif ($_GET['pesan'] == 'hapus_pakai') echo "Riwayat pemakaian dihapus dan stok bahan dikembalikan!";
-                ?>
-            </p>
-        <?php endif; ?>
-
-        <?php if ($error): ?>
-            <p style="color: red;"><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8'); ?></p>
-        <?php endif; ?>
-
-        <!-- FORM 1: CATAT PEMAKAIAN BAHAN -->
-        <h3>Catat Pemakaian Bahan untuk Batch</h3>
-        <form method="POST" action="bahan.php">
-            <label>Pilih Batch Tanam:</label><br>
-            <select name="id_batch" required>
-                <option value="">-- Pilih Batch Aktif --</option>
-                <?php while ($bt = mysqli_fetch_assoc($result_batch)): ?>
-                    <option value="<?= $bt['id_batch']; ?>">
-                        Batch #<?= $bt['id_batch']; ?> - <?= htmlspecialchars($bt['nama_tanaman']); ?> (<?= htmlspecialchars($bt['nama_instalasi']); ?>)
-                    </option>
-                <?php endwhile; ?>
+        <h3><?= $edit ? 'Ubah data bahan' : 'Tambah bahan'; ?></h3>
+        <form method="post">
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
+            <?php if ($edit): ?><input type="hidden" name="id_bahan" value="<?= (int) $edit['id_bahan']; ?>"><?php endif; ?>
+            <label>Nama bahan:</label><br><input type="text" name="nama_bahan" maxlength="100" required value="<?= htmlspecialchars($edit['nama_bahan'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"><br><br>
+            <label>Kategori:</label><br>
+            <select name="kategori" required>
+                <option value="">Pilih kategori</option>
+                <?php foreach ($categories as $category): ?><option value="<?= htmlspecialchars($category, ENT_QUOTES, 'UTF-8'); ?>" <?= ($edit['kategori'] ?? '') === $category ? 'selected' : ''; ?>><?= htmlspecialchars($category, ENT_QUOTES, 'UTF-8'); ?></option><?php endforeach; ?>
             </select><br><br>
-
-            <label>Pilih Bahan (Stok Tersedia):</label><br>
-            <select name="id_bahan" required>
-                <option value="">-- Pilih Bahan --</option>
-                <?php while ($bh = mysqli_fetch_assoc($result_bahan_dropdown)): ?>
-                    <option value="<?= $bh['id_bahan']; ?>">
-                        [<?= htmlspecialchars($bh['kategori']); ?>] <?= htmlspecialchars($bh['nama_bahan']); ?> (Sisa: <?= $bh['stok']; ?> <?= htmlspecialchars($bh['satuan']); ?>)
-                    </option>
-                <?php endwhile; ?>
-            </select><br><br>
-
-            <label>Jumlah Pemakaian:</label><br>
-            <input type="number" step="0.01" min="0.01" name="jumlah" required placeholder="Contoh: 2.50"><br><br>
-
-            <label>Tanggal Pemakaian:</label><br>
-            <input type="date" name="tanggal" required value="<?= date('Y-m-d'); ?>"><br><br>
-
-            <button type="submit" name="pakai_bahan">Simpan Pemakaian Bahan</button>
+            <label>Satuan:</label><br><input type="text" name="satuan" maxlength="20" required placeholder="Contoh: liter, bungkus, slab" value="<?= htmlspecialchars($edit['satuan'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"><br><br>
+            <label>Stok saat ini:</label><br><input type="number" name="stok" min="0" step="0.01" required value="<?= htmlspecialchars((string) ($edit['stok'] ?? '0'), ENT_QUOTES, 'UTF-8'); ?>"><br><br>
+            <label>Harga per satuan:</label><br><input type="number" name="harga_satuan" min="0" step="0.01" required value="<?= htmlspecialchars((string) ($edit['harga_satuan'] ?? '0'), ENT_QUOTES, 'UTF-8'); ?>"><br><br>
+            <fieldset class="subtype-fields">
+                <legend>Detail kategori (isi sesuai kategori)</legend>
+                <label>Varietas benih:</label><br><input type="text" name="varietas" maxlength="100" value="<?= htmlspecialchars($edit['varietas'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"><br><br>
+                <label>Daya kecambah (%):</label><br><input type="number" name="daya_kecambah" min="0" max="100" step="0.01" value="<?= htmlspecialchars((string) ($edit['daya_kecambah'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>"><br><br>
+                <label>Jenis larutan:</label><br><input type="text" name="jenis_larutan" maxlength="100" value="<?= htmlspecialchars($edit['jenis_larutan'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"><br><br>
+                <label>Konsentrasi (ppm):</label><br><input type="number" name="konsentrasi_ppm" min="0" step="1" value="<?= htmlspecialchars((string) ($edit['konsentrasi_ppm'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>"><br><br>
+                <label>Jenis media:</label><br><input type="text" name="jenis_media" maxlength="100" value="<?= htmlspecialchars($edit['jenis_media'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"><br><br>
+                <label>Ukuran media:</label><br><input type="text" name="ukuran" maxlength="50" value="<?= htmlspecialchars($edit['ukuran'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
+            </fieldset>
+            <button type="submit" name="simpan_bahan" value="1">Simpan bahan</button>
+            <?php if ($edit): ?><a href="bahan.php">Batal</a><?php endif; ?>
         </form>
 
-        <hr>
-
-        <!-- TABEL RIWAYAT PEMAKAIAN -->
-        <h3>Riwayat Pemakaian Bahan</h3>
+        <h3>Daftar bahan</h3>
         <div class="data-table-wrap">
-            <table class="data-table data-table-wide">
-                <thead>
-                    <tr>
-                        <th>Tanggal</th>
-                        <th>Batch &amp; Tanaman</th>
-                        <th>Kategori</th>
-                        <th>Nama Bahan</th>
-                        <th>Jumlah Dipakai</th>
-                        <th>Aksi</th>
-                    </tr>
-                </thead>
+            <table class="data-table data-table-compact">
+                <thead><tr><th>Nama bahan</th><th>Kategori</th><th>Detail</th><th>Stok</th><th>Harga/satuan</th><th>Aksi</th></tr></thead>
                 <tbody>
-                    <?php while ($pk = mysqli_fetch_assoc($result_pemakaian)): ?>
-                    <tr>
-                        <td><?= date('d/m/Y', strtotime($pk['tanggal'])); ?></td>
-                        <td>Batch #<?= $pk['id_batch']; ?> - <?= htmlspecialchars($pk['nama_tanaman']); ?></td>
-                        <td><?= htmlspecialchars($pk['kategori']); ?></td>
-                        <td><strong><?= htmlspecialchars($pk['nama_bahan']); ?></strong></td>
-                        <td><?= number_format((float) $pk['jumlah'], 2, ',', '.'); ?> <?= htmlspecialchars($pk['satuan']); ?></td>
-                        <td>
-                            <a href="bahan.php?hapus_pakai=1&batch=<?= $pk['id_batch']; ?>&bahan=<?= $pk['id_bahan']; ?>&tgl=<?= urlencode($pk['tanggal']); ?>" onclick="return confirm('Hapus catatan ini dan kembalikan stok bahan?');">Hapus</a>
-                        </td>
-                    </tr>
-                    <?php endwhile; ?>
-                </tbody>
-            </table>
-        </div>
-
-        <hr>
-
-        <!-- FORM 2: TAMBAH STOK BAHAN BARU -->
-        <h3>Tambah Stok Bahan Baru</h3>
-        <form method="POST" action="bahan.php">
-            <label>Nama Bahan:</label><br>
-            <input type="text" name="nama_bahan" required placeholder="Contoh: AB Mix Sayur Daun / Rockwool Cultilene"><br><br>
-
-            <label>Kategori Bahan:</label><br>
-            <select name="kategori" id="kategori_bahan" required onchange="tampilkanDetailKategori()">
-                <option value="Benih">Benih</option>
-                <option value="Nutrisi">Nutrisi</option>
-                <option value="Media Tanam">Media Tanam</option>
-            </select><br><br>
-
-            <label>Satuan (contoh: gram, ml, liter, slab, pack):</label><br>
-            <input type="text" name="satuan" required placeholder="Contoh: liter"><br><br>
-
-            <label>Stok Awal:</label><br>
-            <input type="number" step="0.01" min="0" name="stok" required placeholder="Contoh: 10"><br><br>
-
-            <label>Harga Satuan (Rp):</label><br>
-            <input type="number" step="100" min="0" name="harga_satuan" required placeholder="Contoh: 35000"><br><br>
-
-            <!-- DETAIL KHUSUS BENIH -->
-            <div id="detail_benih">
-                <label>Varietas Benih:</label><br>
-                <input type="text" name="varietas" placeholder="Contoh: Nauli F1"><br><br>
-                <label>Daya Kecambah (%):</label><br>
-                <input type="number" step="0.01" min="0" max="100" name="daya_kecambah" placeholder="Contoh: 92.5"><br><br>
-            </div>
-
-            <!-- DETAIL KHUSUS NUTRISI -->
-            <div id="detail_nutrisi" style="display: none;">
-                <label>Jenis Larutan:</label><br>
-                <input type="text" name="jenis_larutan" placeholder="Contoh: Pekatan A & B Sayur Daun"><br><br>
-                <label>Konsentrasi Standar (PPM):</label><br>
-                <input type="number" min="0" name="konsentrasi_ppm" placeholder="Contoh: 1000"><br><br>
-            </div>
-
-            <!-- DETAIL KHUSUS MEDIA TANAM -->
-            <div id="detail_media" style="display: none;">
-                <label>Jenis Media:</label><br>
-                <input type="text" name="jenis_media" placeholder="Contoh: Rockwool"><br><br>
-                <label>Ukuran:</label><br>
-                <input type="text" name="ukuran" placeholder="Contoh: 2.5 x 2.5 cm"><br><br>
-            </div>
-
-            <button type="submit" name="tambah_bahan">Simpan Bahan Baru</button>
-        </form>
-
-        <hr>
-
-        <!-- TABEL DAFTAR STOK BAHAN -->
-        <h3>Daftar Stok Bahan Kebun</h3>
-        <div class="data-table-wrap">
-            <table class="data-table data-table-wide">
-                <thead>
-                    <tr>
-                        <th>ID</th>
-                        <th>Nama Bahan</th>
-                        <th>Kategori</th>
-                        <th>Spesifikasi Detail</th>
-                        <th>Stok Tersedia</th>
-                        <th>Harga Satuan</th>
-                        <th>Aksi</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php while ($row = mysqli_fetch_assoc($result_bahan)): 
-                        $detail = '—';
-                        if ($row['kategori'] === 'Benih') {
-                            $detail = "Varietas: " . htmlspecialchars($row['varietas'] ?? '-') . " (Kecambah: " . ($row['daya_kecambah'] ?? 0) . "%)";
-                        } elseif ($row['kategori'] === 'Nutrisi') {
-                            $detail = "Larutan: " . htmlspecialchars($row['jenis_larutan'] ?? '-') . " (" . ($row['konsentrasi_ppm'] ?? 0) . " ppm)";
-                        } elseif ($row['kategori'] === 'Media Tanam') {
-                            $detail = "Media: " . htmlspecialchars($row['jenis_media'] ?? '-') . " (" . htmlspecialchars($row['ukuran'] ?? '-') . ")";
+                    <?php if (mysqli_num_rows($items) === 0): ?><tr><td colspan="6">Belum ada data bahan.</td></tr><?php endif; ?>
+                    <?php while ($item = mysqli_fetch_assoc($items)): ?>
+                        <?php
+                        $detail_text = $item['varietas'] ?: ($item['jenis_larutan'] ?: ($item['jenis_media'] ?: '—'));
+                        if ($item['daya_kecambah'] !== null) {
+                            $detail_text .= ' · Daya kecambah ' . number_format((float) $item['daya_kecambah'], 2, ',', '.') . '%';
+                        } elseif ($item['konsentrasi_ppm'] !== null) {
+                            $detail_text .= ' · ' . (int) $item['konsentrasi_ppm'] . ' ppm';
+                        } elseif ($item['ukuran'] !== null) {
+                            $detail_text .= ' · ' . $item['ukuran'];
                         }
-                    ?>
-                    <tr>
-                        <td>#<?= $row['id_bahan']; ?></td>
-                        <td><strong><?= htmlspecialchars($row['nama_bahan']); ?></strong></td>
-                        <td><?= htmlspecialchars($row['kategori']); ?></td>
-                        <td><small><?= $detail; ?></small></td>
-                        <td>
-                            <span class="table-status <?= (float) $row['stok'] > 0 ? 'is-complete' : 'is-cancelled'; ?>">
-                                <?= number_format((float) $row['stok'], 2, ',', '.'); ?> <?= htmlspecialchars($row['satuan']); ?>
-                            </span>
-                        </td>
-                        <td>Rp <?= number_format((float) $row['harga_satuan'], 0, ',', '.'); ?></td>
-                        <td>
-                            <a href="bahan.php?hapus_bahan=<?= $row['id_bahan']; ?>" onclick="return confirm('Yakin ingin menghapus bahan ini?');">Hapus</a>
-                        </td>
-                    </tr>
+                        ?>
+                        <tr>
+                            <td><?= htmlspecialchars($item['nama_bahan'], ENT_QUOTES, 'UTF-8'); ?></td>
+                            <td><?= htmlspecialchars($item['kategori'], ENT_QUOTES, 'UTF-8'); ?></td>
+                            <td><?= htmlspecialchars($detail_text, ENT_QUOTES, 'UTF-8'); ?></td>
+                            <td><?= number_format((float) $item['stok'], 2, ',', '.'); ?> <?= htmlspecialchars($item['satuan'], ENT_QUOTES, 'UTF-8'); ?></td>
+                            <td>Rp <?= number_format((float) $item['harga_satuan'], 0, ',', '.'); ?></td>
+                            <td>
+                                <a href="bahan.php?edit=<?= (int) $item['id_bahan']; ?>">Edit</a>
+                                <form method="post" class="inline-action-form" onsubmit="return confirm('Hapus bahan ini?');">
+                                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
+                                    <input type="hidden" name="id_bahan" value="<?= (int) $item['id_bahan']; ?>">
+                                    <button type="submit" name="hapus_bahan" value="1">Hapus</button>
+                                </form>
+                            </td>
+                        </tr>
                     <?php endwhile; ?>
                 </tbody>
             </table>
         </div>
     </main>
-
-    <script>
-        function tampilkanDetailKategori() {
-            var kat = document.getElementById('kategori_bahan').value;
-            document.getElementById('detail_benih').style.display   = (kat === 'Benih') ? 'block' : 'none';
-            document.getElementById('detail_nutrisi').style.display = (kat === 'Nutrisi') ? 'block' : 'none';
-            document.getElementById('detail_media').style.display   = (kat === 'Media Tanam') ? 'block' : 'none';
-        }
-    </script>
 </body>
 </html>

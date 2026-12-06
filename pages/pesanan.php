@@ -10,73 +10,12 @@ if (empty($_SESSION['csrf_token'])) {
 $status_options = ['Diproses', 'Dikemas', 'Dikirim', 'Selesai', 'Dibatalkan'];
 $error = '';
 $notice = '';
-if (isset($_GET['pesan'])) {
-    if ($_GET['pesan'] === 'berhasil_update') {
-        $notice = 'Status pesanan berhasil diperbarui.';
-    } elseif ($_GET['pesan'] === 'berhasil_tambah') {
-        $notice = 'Pesanan baru berhasil dicatat dan stok panen otomatis diperbarui!';
-    }
+if (isset($_GET['pesan']) && $_GET['pesan'] === 'berhasil_update') {
+    $notice = 'Status pesanan berhasil diperbarui.';
+} elseif (isset($_GET['pesan']) && $_GET['pesan'] === 'berhasil_tambah') {
+    $notice = 'Penjualan baru berhasil dicatat.';
 }
 
-// 1. PROSES TAMBAH PESANAN BARU (INSERT KE penjualan & detail_penjualan)
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['tambah_pesanan'])) {
-    $token        = isset($_POST['csrf_token']) ? (string) $_POST['csrf_token'] : '';
-    $id_pelanggan = isset($_POST['id_pelanggan']) ? (int) $_POST['id_pelanggan'] : 0;
-    $id_panen     = isset($_POST['id_panen']) ? (int) $_POST['id_panen'] : 0;
-    $berat_kg     = isset($_POST['berat_kg']) ? (float) $_POST['berat_kg'] : 0;
-    $harga_per_kg = isset($_POST['harga_per_kg']) ? (float) $_POST['harga_per_kg'] : 0;
-    $tanggal      = isset($_POST['tanggal']) ? trim((string) $_POST['tanggal']) : date('Y-m-d H:i:s');
-    $id_user      = (int) $_SESSION['id_user'];
-
-    if (!hash_equals($_SESSION['csrf_token'], $token)) {
-        $error = 'Sesi formulir tidak valid. Muat ulang halaman lalu coba kembali.';
-    } elseif ($id_pelanggan < 1 || $id_panen < 1 || $berat_kg <= 0 || $harga_per_kg <= 0) {
-        $error = 'Pastikan pelanggan, lot panen, berat (kg), dan harga per kg diisi dengan benar.';
-    } else {
-        // Cek sisa stok panen yang tersedia
-        $q_stok = mysqli_query($conn, "SELECT p.berat_kg, COALESCE(SUM(dp.berat_kg), 0) AS terjual
-                                       FROM panen p
-                                       LEFT JOIN detail_penjualan dp ON p.id_panen = dp.id_panen
-                                       WHERE p.id_panen = '$id_panen'
-                                       GROUP BY p.id_panen");
-        $d_stok = mysqli_fetch_assoc($q_stok);
-
-        if (!$d_stok) {
-            $error = 'Data lot panen tidak ditemukan.';
-        } else {
-            $sisa_stok = (float) $d_stok['berat_kg'] - (float) $d_stok['terjual'];
-            if ($berat_kg > $sisa_stok) {
-                $error = "Berat pesanan ($berat_kg kg) melebihi sisa stok panen yang tersedia (" . number_format($sisa_stok, 2, ',', '.') . " kg)!";
-            } else {
-                $tgl_sql = date('Y-m-d H:i:s', strtotime($tanggal));
-                mysqli_begin_transaction($conn);
-                try {
-                    $q_jual = "INSERT INTO penjualan (tanggal, id_pelanggan, id_user, status_pesanan) 
-                               VALUES ('$tgl_sql', '$id_pelanggan', '$id_user', 'Diproses')";
-                    if (!mysqli_query($conn, $q_jual)) {
-                        throw new Exception(mysqli_error($conn));
-                    }
-                    $id_penjualan_baru = mysqli_insert_id($conn);
-
-                    $q_detail = "INSERT INTO detail_penjualan (id_penjualan, id_panen, berat_kg, harga_per_kg) 
-                                 VALUES ('$id_penjualan_baru', '$id_panen', '$berat_kg', '$harga_per_kg')";
-                    if (!mysqli_query($conn, $q_detail)) {
-                        throw new Exception(mysqli_error($conn));
-                    }
-
-                    mysqli_commit($conn);
-                    header('Location: pesanan.php?pesan=berhasil_tambah');
-                    exit;
-                } catch (Exception $e) {
-                    mysqli_rollback($conn);
-                    $error = 'Gagal mencatat pesanan baru: ' . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8');
-                }
-            }
-        }
-    }
-}
-
-// 2. PROSES UPDATE STATUS & PENGIRIMAN PESANAN
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_pesanan'])) {
     $token = isset($_POST['csrf_token']) ? (string) $_POST['csrf_token'] : '';
     $id_penjualan = isset($_POST['id_penjualan']) ? (int) $_POST['id_penjualan'] : 0;
@@ -123,6 +62,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_pesanan'])) {
                     }
                     mysqli_stmt_close($check);
                 }
+
             } else {
                 header('Location: pesanan.php?pesan=berhasil_update');
                 exit;
@@ -133,20 +73,135 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_pesanan'])) {
     }
 }
 
-// 3. AMBIL DATA PELANGGAN & LOT PANEN YANG MASIH PUNYA STOK UNTUK DROPDOWN
-$result_pelanggan = mysqli_query($conn, "SELECT id_pelanggan, nama_pelanggan, jenis FROM pelanggan ORDER BY nama_pelanggan ASC");
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['buat_penjualan'])) {
+    $token = isset($_POST['csrf_token']) ? (string) $_POST['csrf_token'] : '';
+    $id_pelanggan = isset($_POST['id_pelanggan']) ? (int) $_POST['id_pelanggan'] : 0;
+    $lot_ids = isset($_POST['id_panen']) && is_array($_POST['id_panen']) ? $_POST['id_panen'] : [];
+    $weights = isset($_POST['berat_kg']) && is_array($_POST['berat_kg']) ? $_POST['berat_kg'] : [];
+    $prices = isset($_POST['harga_per_kg']) && is_array($_POST['harga_per_kg']) ? $_POST['harga_per_kg'] : [];
+    $lines = [];
 
-$result_panen_tersedia = mysqli_query($conn, "SELECT p.id_panen, p.tgl_panen, p.grade, p.berat_kg, t.nama_tanaman,
-                                                     (p.berat_kg - COALESCE(SUM(dp.berat_kg), 0)) AS sisa_stok
-                                              FROM panen p
-                                              JOIN batch_tanam b ON p.id_batch = b.id_batch
-                                              JOIN tanaman t ON b.id_tanaman = t.id_tanaman
-                                              LEFT JOIN detail_penjualan dp ON p.id_panen = dp.id_panen
-                                              GROUP BY p.id_panen
-                                              HAVING sisa_stok > 0
-                                              ORDER BY p.tgl_panen DESC, p.id_panen DESC");
+    foreach ($lot_ids as $index => $lot_value) {
+        $lot_id = (int) $lot_value;
+        $weight_value = isset($weights[$index]) ? trim((string) $weights[$index]) : '';
+        $price_value = isset($prices[$index]) ? trim((string) $prices[$index]) : '';
+        if ($lot_id < 1 || !is_numeric($weight_value) || !is_numeric($price_value)) {
+            $error = 'Setiap item penjualan harus memilih lot, berat, dan harga yang valid.';
+            break;
+        }
+        $lines[] = [
+            'id_panen' => $lot_id,
+            'berat_kg' => (float) $weight_value,
+            'harga_per_kg' => (float) $price_value,
+        ];
+    }
 
-// 4. AMBIL DAFTAR SEMUA PESANAN
+    if (!$error && !hash_equals($_SESSION['csrf_token'], $token)) {
+        $error = 'Sesi formulir tidak valid. Muat ulang halaman lalu coba kembali.';
+    } elseif (!$error && ($id_pelanggan < 1 || count($lines) === 0)) {
+        $error = 'Pilih pelanggan dan tambahkan minimal satu lot panen.';
+    } elseif (!$error) {
+        $seen_lots = [];
+        foreach ($lines as $line) {
+            if ($line['berat_kg'] <= 0 || $line['harga_per_kg'] <= 0 || in_array($line['id_panen'], $seen_lots, true)) {
+                $error = 'Berat dan harga harus lebih dari nol, serta lot tidak boleh dipilih lebih dari sekali.';
+                break;
+            }
+            $seen_lots[] = $line['id_panen'];
+        }
+    }
+
+    if (!$error) {
+        try {
+            mysqli_begin_transaction($conn);
+            $customer_statement = mysqli_prepare($conn, 'SELECT id_pelanggan FROM pelanggan WHERE id_pelanggan = ? FOR UPDATE');
+            if (!$customer_statement) {
+                throw new RuntimeException(mysqli_error($conn));
+            }
+            mysqli_stmt_bind_param($customer_statement, 'i', $id_pelanggan);
+            if (!mysqli_stmt_execute($customer_statement)) {
+                throw new RuntimeException(mysqli_stmt_error($customer_statement));
+            }
+            mysqli_stmt_store_result($customer_statement);
+            if (mysqli_stmt_num_rows($customer_statement) !== 1) {
+                throw new DomainException('Pelanggan tidak ditemukan.');
+            }
+            mysqli_stmt_close($customer_statement);
+
+            usort($lines, function ($left, $right) {
+                return $left['id_panen'] <=> $right['id_panen'];
+            });
+            foreach ($lines as $line) {
+                $lot_statement = mysqli_prepare($conn, 'SELECT berat_kg FROM panen WHERE id_panen = ? FOR UPDATE');
+                if (!$lot_statement) {
+                    throw new RuntimeException(mysqli_error($conn));
+                }
+                mysqli_stmt_bind_param($lot_statement, 'i', $line['id_panen']);
+                if (!mysqli_stmt_execute($lot_statement)) {
+                    throw new RuntimeException(mysqli_stmt_error($lot_statement));
+                }
+                $lot_result = mysqli_stmt_get_result($lot_statement);
+                $lot = $lot_result ? mysqli_fetch_assoc($lot_result) : null;
+                mysqli_stmt_close($lot_statement);
+                if (!$lot) {
+                    throw new DomainException('Lot panen tidak ditemukan.');
+                }
+
+                $sold_statement = mysqli_prepare($conn, 'SELECT COALESCE(SUM(berat_kg), 0) AS terjual FROM detail_penjualan WHERE id_panen = ?');
+                if (!$sold_statement) {
+                    throw new RuntimeException(mysqli_error($conn));
+                }
+                mysqli_stmt_bind_param($sold_statement, 'i', $line['id_panen']);
+                if (!mysqli_stmt_execute($sold_statement)) {
+                    throw new RuntimeException(mysqli_stmt_error($sold_statement));
+                }
+                $sold_result = mysqli_stmt_get_result($sold_statement);
+                $sold = $sold_result ? mysqli_fetch_assoc($sold_result) : ['terjual' => 0];
+                mysqli_stmt_close($sold_statement);
+                $available = (float) $lot['berat_kg'] - (float) $sold['terjual'];
+                if ($line['berat_kg'] > $available + 0.00001) {
+                    throw new DomainException('Berat yang diminta melebihi sisa stok salah satu lot panen.');
+                }
+            }
+
+            $sale_statement = mysqli_prepare($conn, 'INSERT INTO penjualan (tanggal, id_pelanggan, id_user) VALUES (NOW(), ?, ?)');
+            if (!$sale_statement) {
+                throw new RuntimeException(mysqli_error($conn));
+            }
+            $id_user = (int) $_SESSION['id_user'];
+            mysqli_stmt_bind_param($sale_statement, 'ii', $id_pelanggan, $id_user);
+            if (!mysqli_stmt_execute($sale_statement)) {
+                throw new RuntimeException(mysqli_stmt_error($sale_statement));
+            }
+            $id_penjualan_baru = (int) mysqli_insert_id($conn);
+            mysqli_stmt_close($sale_statement);
+
+            foreach ($lines as $line) {
+                $detail_statement = mysqli_prepare($conn, 'INSERT INTO detail_penjualan (id_penjualan, id_panen, berat_kg, harga_per_kg) VALUES (?, ?, ?, ?)');
+                if (!$detail_statement) {
+                    throw new RuntimeException(mysqli_error($conn));
+                }
+                mysqli_stmt_bind_param($detail_statement, 'iidd', $id_penjualan_baru, $line['id_panen'], $line['berat_kg'], $line['harga_per_kg']);
+                if (!mysqli_stmt_execute($detail_statement)) {
+                    throw new RuntimeException(mysqli_stmt_error($detail_statement));
+                }
+                mysqli_stmt_close($detail_statement);
+            }
+
+            mysqli_commit($conn);
+            header('Location: pesanan.php?pesan=berhasil_tambah');
+            exit;
+        } catch (DomainException $exception) {
+            mysqli_rollback($conn);
+            $error = $exception->getMessage();
+        } catch (Throwable $exception) {
+            mysqli_rollback($conn);
+            error_log('Gagal membuat penjualan: ' . $exception->getMessage());
+            $error = 'Penjualan belum berhasil disimpan. Periksa kembali data dan coba lagi.';
+        }
+    }
+}
+
 $query_orders = "SELECT penjualan.id_penjualan, penjualan.tanggal, penjualan.status_pesanan,
                         penjualan.kurir_pengiriman, penjualan.nomor_resi, penjualan.catatan_pengiriman,
                         penjualan.diperbarui_pada, pelanggan.nama_pelanggan,
@@ -172,6 +227,26 @@ $orders = mysqli_query($conn, $query_orders);
 if (!$orders) {
     die('Gagal memuat pesanan: ' . htmlspecialchars(mysqli_error($conn), ENT_QUOTES, 'UTF-8'));
 }
+$customers = mysqli_query($conn, 'SELECT id_pelanggan, nama_pelanggan FROM pelanggan ORDER BY nama_pelanggan');
+$available_lots_result = mysqli_query(
+    $conn,
+    'SELECT p.id_panen, p.tgl_panen, p.berat_kg, t.nama_tanaman,
+            p.berat_kg - COALESCE(SUM(d.berat_kg), 0) AS sisa_kg
+     FROM panen p
+     JOIN batch_tanam b ON b.id_batch = p.id_batch
+     JOIN tanaman t ON t.id_tanaman = b.id_tanaman
+     LEFT JOIN detail_penjualan d ON d.id_panen = p.id_panen
+     GROUP BY p.id_panen, p.tgl_panen, p.berat_kg, t.nama_tanaman
+     HAVING sisa_kg > 0
+     ORDER BY p.tgl_panen, p.id_panen'
+);
+if (!$customers || !$available_lots_result) {
+    die('Gagal memuat pelanggan atau lot panen: ' . htmlspecialchars(mysqli_error($conn), ENT_QUOTES, 'UTF-8'));
+}
+$available_lots = [];
+while ($available_lot = mysqli_fetch_assoc($available_lots_result)) {
+    $available_lots[] = $available_lot;
+}
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -196,12 +271,15 @@ if (!$orders) {
         <nav class="app-nav" aria-label="Navigasi utama">
             <a href="dashboard.php">Ringkasan</a>
             <a href="batch.php">Batch Tanam</a>
+            <a href="panen.php">Panen</a>
             <a href="monitoring.php">Monitoring Nutrisi</a>
-            <a href="bahan.php">Bahan Kebun</a>
+            <a href="bahan.php">Inventaris Bahan</a>
+            <a href="pemakaian.php">Pemakaian Bahan</a>
             <a href="hama.php">Hama &amp; Penyakit</a>
-            <a href="panen.php">Data Panen</a>
             <a href="tanaman.php">Data Tanaman</a>
+            <a href="sistem.php">Sistem Hidroponik</a>
             <a href="instalasi.php">Instalasi Kebun</a>
+            <a href="pelanggan_admin.php">Data Pelanggan</a>
             <a href="pesanan.php" aria-current="page">Pesanan</a>
         </nav>
     </header>
@@ -211,64 +289,48 @@ if (!$orders) {
             <div>
                 <span class="eyebrow">Kelola Transaksi</span>
                 <h1>Pesanan pelanggan</h1>
-                <p>Catat transaksi penjualan baru dari stok panen dan perbarui informasi pengiriman pelanggan.</p>
+                <p>Perbarui proses pesanan dan informasi pengiriman agar pelanggan mendapat kabar terbaru.</p>
             </div>
         </section>
 
         <?php if ($error): ?>
-            <p class="form-message is-error" role="alert"><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8'); ?></p>
+            <p class="form-message is-error" role="alert"><?= $error; ?></p>
         <?php elseif ($notice): ?>
             <p class="form-message is-success" role="status"><?= htmlspecialchars($notice, ENT_QUOTES, 'UTF-8'); ?></p>
         <?php endif; ?>
 
-        <!-- FORM CATAT PESANAN BARU -->
-        <article class="dashboard-panel" style="margin-bottom: 24px;">
-            <div class="dashboard-panel-heading">
-                <div>
-                    <h2>Catat Pesanan Baru</h2>
-                    <p>Pilih pelanggan dan lot panen yang tersedia untuk membuat transaksi penjualan.</p>
+        <h3>Buat pesanan baru</h3>
+        <?php if (count($available_lots) === 0): ?>
+            <p class="customer-note">Belum ada stok panen yang dapat dijual. Catat panen terlebih dahulu.</p>
+        <?php endif; ?>
+        <form method="post" class="sale-create-form">
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
+            <label>Pelanggan:</label><br>
+            <select name="id_pelanggan" required>
+                <option value="">Pilih pelanggan</option>
+                <?php while ($customer = mysqli_fetch_assoc($customers)): ?>
+                    <option value="<?= (int) $customer['id_pelanggan']; ?>"><?= htmlspecialchars($customer['nama_pelanggan'], ENT_QUOTES, 'UTF-8'); ?></option>
+                <?php endwhile; ?>
+            </select><br><br>
+            <div class="sale-lines" id="sale-lines">
+                <div class="sale-line">
+                    <label>Lot panen<br>
+                        <select name="id_panen[]" required>
+                            <option value="">Pilih lot</option>
+                            <?php foreach ($available_lots as $lot): ?>
+                                <option value="<?= (int) $lot['id_panen']; ?>" data-remaining="<?= htmlspecialchars((string) $lot['sisa_kg'], ENT_QUOTES, 'UTF-8'); ?>">#<?= (int) $lot['id_panen']; ?> · <?= htmlspecialchars($lot['nama_tanaman'], ENT_QUOTES, 'UTF-8'); ?> · sisa <?= number_format((float) $lot['sisa_kg'], 2, ',', '.'); ?> kg</option>
+                            <?php endforeach; ?>
+                        </select>
+                    </label>
+                    <label>Berat (kg)<br><input type="number" name="berat_kg[]" min="0.01" step="0.01" required></label>
+                    <label>Harga/kg (Rp)<br><input type="number" name="harga_per_kg[]" min="0.01" step="0.01" required></label>
+                    <button class="remove-sale-line" type="button" aria-label="Hapus item">Hapus item</button>
                 </div>
             </div>
-            <div class="admin-order-body">
-                <form method="post" class="order-update-form" style="border-top: 0; padding-top: 0;">
-                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
-                    <div class="order-form-grid">
-                        <label>Pelanggan
-                            <select name="id_pelanggan" required>
-                                <option value="">-- Pilih Pelanggan --</option>
-                                <?php while ($pel = mysqli_fetch_assoc($result_pelanggan)): ?>
-                                    <option value="<?= (int) $pel['id_pelanggan']; ?>">
-                                        <?= htmlspecialchars($pel['nama_pelanggan'], ENT_QUOTES, 'UTF-8'); ?> (<?= htmlspecialchars($pel['jenis'], ENT_QUOTES, 'UTF-8'); ?>)
-                                    </option>
-                                <?php endwhile; ?>
-                            </select>
-                        </label>
-                        <label>Lot Hasil Panen (Stok Tersedia)
-                            <select name="id_panen" required>
-                                <option value="">-- Pilih Lot Panen --</option>
-                                <?php while ($pan = mysqli_fetch_assoc($result_panen_tersedia)): ?>
-                                    <option value="<?= (int) $pan['id_panen']; ?>">
-                                        Lot #<?= (int) $pan['id_panen']; ?> - <?= htmlspecialchars($pan['nama_tanaman'], ENT_QUOTES, 'UTF-8'); ?> (<?= htmlspecialchars($pan['grade'] ?: 'Standar', ENT_QUOTES, 'UTF-8'); ?> | Sisa: <?= number_format((float) $pan['sisa_stok'], 2, ',', '.'); ?> kg)
-                                    </option>
-                                <?php endwhile; ?>
-                            </select>
-                        </label>
-                        <label>Berat Pembelian (kg)
-                            <input type="number" step="0.01" min="0.01" name="berat_kg" required placeholder="Contoh: 2.50">
-                        </label>
-                        <label>Harga per kg (Rp)
-                            <input type="number" step="100" min="100" name="harga_per_kg" required placeholder="Contoh: 25000">
-                        </label>
-                        <label>Waktu Transaksi
-                            <input type="datetime-local" name="tanggal" required value="<?= date('Y-m-d\TH:i'); ?>">
-                        </label>
-                    </div>
-                    <button class="form-submit" type="submit" name="tambah_pesanan" value="1">Simpan Pesanan Baru</button>
-                </form>
-            </div>
-        </article>
+            <button type="button" class="add-sale-line" id="add-sale-line">Tambah lot</button>
+            <button class="form-submit" type="submit" name="buat_penjualan" value="1">Simpan penjualan</button>
+        </form>
 
-        <!-- DAFTAR PESANAN YANG SUDAH ADA -->
         <?php if (mysqli_num_rows($orders) === 0): ?>
             <article class="dashboard-panel customer-empty">
                 <h2>Belum ada pesanan</h2>
@@ -319,5 +381,37 @@ if (!$orders) {
             </section>
         <?php endif; ?>
     </main>
+    <script>
+        const saleLines = document.getElementById('sale-lines');
+        const addSaleLine = document.getElementById('add-sale-line');
+
+        function prepareSaleLine(line) {
+            const lotSelect = line.querySelector('select[name="id_panen[]"]');
+            const weightInput = line.querySelector('input[name="berat_kg[]"]');
+            lotSelect.addEventListener('change', function () {
+                const option = lotSelect.options[lotSelect.selectedIndex];
+                weightInput.max = option.dataset.remaining || '';
+            });
+            line.querySelector('.remove-sale-line').addEventListener('click', function () {
+                if (saleLines.children.length > 1) {
+                    line.remove();
+                }
+            });
+        }
+
+        prepareSaleLine(saleLines.querySelector('.sale-line'));
+        addSaleLine.addEventListener('click', function () {
+            const line = saleLines.querySelector('.sale-line').cloneNode(true);
+            line.querySelectorAll('select').forEach(function (select) {
+                select.selectedIndex = 0;
+            });
+            line.querySelectorAll('input').forEach(function (input) {
+                input.value = '';
+                input.removeAttribute('max');
+            });
+            saleLines.appendChild(line);
+            prepareSaleLine(line);
+        });
+    </script>
 </body>
 </html>

@@ -96,12 +96,15 @@ $result_instalasi = mysqli_query($conn, "SELECT instalasi.*, sistem_hidroponik.n
         <nav class="app-nav" aria-label="Navigasi utama">
             <a href="dashboard.php">Ringkasan</a>
             <a href="batch.php">Batch Tanam</a>
+            <a href="panen.php">Panen</a>
             <a href="monitoring.php">Monitoring Nutrisi</a>
-            <a href="bahan.php">Bahan Kebun</a>
+            <a href="bahan.php">Inventaris Bahan</a>
+            <a href="pemakaian.php">Pemakaian Bahan</a>
             <a href="hama.php">Hama &amp; Penyakit</a>
-            <a href="panen.php">Data Panen</a>
             <a href="tanaman.php">Data Tanaman</a>
+            <a href="sistem.php">Sistem Hidroponik</a>
             <a href="instalasi.php" aria-current="page">Instalasi Kebun</a>
+            <a href="pelanggan_admin.php">Data Pelanggan</a>
             <a href="pesanan.php">Pesanan</a>
         </nav>
     </header>

@@ -3,270 +3,222 @@ require_once '../auth/role_guard.php';
 require_roles(['admin', 'petani'], '../auth/login.php', 'pelanggan.php');
 require '../config/koneksi.php';
 
+if (empty($_SESSION['csrf_token'])) {
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+}
+
 $error = '';
+$notice = isset($_GET['pesan']) && $_GET['pesan'] === 'berhasil_simpan'
+    ? 'Perubahan data hama dan serangan berhasil diproses.'
+    : '';
 
-// 1. CATAT KEJADIAN SERANGAN HAMA PER BATCH (INSERT KE serangan_hama)
-if (isset($_POST['tambah_serangan'])) {
-    $id_batch         = (int) $_POST['id_batch'];
-    $id_hama          = (int) $_POST['id_hama'];
-    $tanggal          = mysqli_real_escape_string($conn, $_POST['tanggal']);
-    $tingkat_serangan = mysqli_real_escape_string($conn, $_POST['tingkat_serangan']);
-    $tindakan         = mysqli_real_escape_string($conn, $_POST['tindakan']);
-
-    $q_serangan = "INSERT INTO serangan_hama (id_batch, id_hama, tanggal, tingkat_serangan, tindakan)
-                   VALUES ('$id_batch', '$id_hama', '$tanggal', '$tingkat_serangan', '$tindakan')";
-
-    if (mysqli_query($conn, $q_serangan)) {
-        header("Location: hama.php?pesan=berhasil_serangan");
-        exit;
-    } else {
-        $error = "Gagal mencatat serangan hama (pastikan kombinasi batch, hama, dan tanggal belum tercatat): " . mysqli_error($conn);
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $token = isset($_POST['csrf_token']) ? (string) $_POST['csrf_token'] : '';
+    if (!hash_equals($_SESSION['csrf_token'], $token)) {
+        $error = 'Sesi formulir tidak valid. Muat ulang halaman lalu coba kembali.';
+    } elseif (isset($_POST['simpan_hama'])) {
+        $id_hama = isset($_POST['id_hama']) ? (int) $_POST['id_hama'] : 0;
+        $nama = isset($_POST['nama_hama']) ? trim((string) $_POST['nama_hama']) : '';
+        $jenis = isset($_POST['jenis']) ? trim((string) $_POST['jenis']) : '';
+        $gejala = isset($_POST['gejala']) ? trim((string) $_POST['gejala']) : '';
+        $penanganan = isset($_POST['penanganan']) ? trim((string) $_POST['penanganan']) : '';
+        if ($nama === '' || strlen($nama) > 100 || !in_array($jenis, ['Hama', 'Penyakit'], true) || $gejala === '' || $penanganan === '') {
+            $error = 'Nama, jenis, gejala, dan penanganan perlu diisi dengan benar.';
+        } else {
+            if ($id_hama > 0) {
+                $save = mysqli_prepare($conn, 'UPDATE hama_penyakit SET nama_hama = ?, jenis = ?, gejala = ?, penanganan = ? WHERE id_hama = ?');
+                if ($save) {
+                    mysqli_stmt_bind_param($save, 'ssssi', $nama, $jenis, $gejala, $penanganan, $id_hama);
+                }
+            } else {
+                $save = mysqli_prepare($conn, 'INSERT INTO hama_penyakit (nama_hama, jenis, gejala, penanganan) VALUES (?, ?, ?, ?)');
+                if ($save) {
+                    mysqli_stmt_bind_param($save, 'ssss', $nama, $jenis, $gejala, $penanganan);
+                }
+            }
+            try {
+                if (!$save || !mysqli_stmt_execute($save)) {
+                    throw new RuntimeException($save ? mysqli_stmt_error($save) : mysqli_error($conn));
+                }
+                mysqli_stmt_close($save);
+                header('Location: hama.php?pesan=berhasil_simpan');
+                exit;
+            } catch (Throwable $exception) {
+                error_log('Gagal menyimpan data hama/penyakit: ' . $exception->getMessage());
+                $error = 'Gagal menyimpan data hama/penyakit.';
+            }
+        }
+    } elseif (isset($_POST['tambah_serangan'])) {
+        $id_batch = isset($_POST['id_batch']) ? (int) $_POST['id_batch'] : 0;
+        $id_hama = isset($_POST['serangan_id_hama']) ? (int) $_POST['serangan_id_hama'] : 0;
+        $tanggal = isset($_POST['tanggal']) ? trim((string) $_POST['tanggal']) : '';
+        $tingkat = isset($_POST['tingkat_serangan']) ? trim((string) $_POST['tingkat_serangan']) : '';
+        $tindakan = isset($_POST['tindakan']) ? trim((string) $_POST['tindakan']) : '';
+        if ($id_batch < 1 || $id_hama < 1 || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggal) || !in_array($tingkat, ['Ringan', 'Sedang', 'Berat'], true) || $tindakan === '') {
+            $error = 'Isi batch, hama/penyakit, tanggal, tingkat serangan, dan tindakan.';
+        } else {
+            try {
+                $save = mysqli_prepare($conn, 'INSERT INTO serangan_hama (id_batch, id_hama, tanggal, tingkat_serangan, tindakan) VALUES (?, ?, ?, ?, ?)');
+                if (!$save) {
+                    throw new RuntimeException(mysqli_error($conn));
+                }
+                mysqli_stmt_bind_param($save, 'iisss', $id_batch, $id_hama, $tanggal, $tingkat, $tindakan);
+                if (!mysqli_stmt_execute($save)) {
+                    throw new RuntimeException(mysqli_stmt_error($save));
+                }
+                mysqli_stmt_close($save);
+                header('Location: hama.php?pesan=berhasil_simpan');
+                exit;
+            } catch (Throwable $exception) {
+                error_log('Gagal mencatat serangan hama: ' . $exception->getMessage());
+                $error = 'Serangan belum tersimpan. Periksa apakah catatan dengan batch, hama, dan tanggal yang sama sudah ada.';
+            }
+        }
+    } elseif (isset($_POST['hapus_serangan'])) {
+        $id_batch = isset($_POST['id_batch']) ? (int) $_POST['id_batch'] : 0;
+        $id_hama = isset($_POST['serangan_id_hama']) ? (int) $_POST['serangan_id_hama'] : 0;
+        $tanggal = isset($_POST['tanggal']) ? trim((string) $_POST['tanggal']) : '';
+        try {
+            $delete = mysqli_prepare($conn, 'DELETE FROM serangan_hama WHERE id_batch = ? AND id_hama = ? AND tanggal = ?');
+            if (!$delete) {
+                throw new RuntimeException(mysqli_error($conn));
+            }
+            mysqli_stmt_bind_param($delete, 'iis', $id_batch, $id_hama, $tanggal);
+            if (!mysqli_stmt_execute($delete)) {
+                throw new RuntimeException(mysqli_stmt_error($delete));
+            }
+            mysqli_stmt_close($delete);
+            header('Location: hama.php?pesan=berhasil_simpan');
+            exit;
+        } catch (Throwable $exception) {
+            error_log('Gagal menghapus catatan serangan: ' . $exception->getMessage());
+            $error = 'Catatan serangan belum berhasil dihapus.';
+        }
+    } elseif (isset($_POST['hapus_hama'])) {
+        $id_hama = isset($_POST['id_hama']) ? (int) $_POST['id_hama'] : 0;
+        try {
+            $delete = mysqli_prepare($conn, 'DELETE FROM hama_penyakit WHERE id_hama = ?');
+            if (!$delete) {
+                throw new RuntimeException(mysqli_error($conn));
+            }
+            mysqli_stmt_bind_param($delete, 'i', $id_hama);
+            if (!mysqli_stmt_execute($delete)) {
+                throw new RuntimeException(mysqli_stmt_error($delete));
+            }
+            mysqli_stmt_close($delete);
+            header('Location: hama.php?pesan=berhasil_simpan');
+            exit;
+        } catch (Throwable $exception) {
+            error_log('Gagal menghapus referensi hama: ' . $exception->getMessage());
+            $error = 'Data tidak dapat dihapus karena sudah dipakai dalam riwayat serangan.';
+        }
     }
 }
 
-// 2. HAPUS LOG SERANGAN HAMA
-if (isset($_GET['hapus_serangan'])) {
-    $id_batch = (int) $_GET['batch'];
-    $id_hama  = (int) $_GET['hama'];
-    $tanggal  = mysqli_real_escape_string($conn, $_GET['tgl']);
-
-    if (mysqli_query($conn, "DELETE FROM serangan_hama WHERE id_batch = '$id_batch' AND id_hama = '$id_hama' AND tanggal = '$tanggal'")) {
-        header("Location: hama.php?pesan=hapus_serangan");
-        exit;
-    } else {
-        $error = "Gagal menghapus catatan serangan hama: " . mysqli_error($conn);
+$edit = null;
+if (isset($_GET['edit'])) {
+    $id_edit = (int) $_GET['edit'];
+    $edit_statement = mysqli_prepare($conn, 'SELECT * FROM hama_penyakit WHERE id_hama = ?');
+    if ($edit_statement) {
+        mysqli_stmt_bind_param($edit_statement, 'i', $id_edit);
+        mysqli_stmt_execute($edit_statement);
+        $edit_result = mysqli_stmt_get_result($edit_statement);
+        $edit = $edit_result ? mysqli_fetch_assoc($edit_result) : null;
+        mysqli_stmt_close($edit_statement);
     }
 }
-
-// 3. TAMBAH DATA MASTER HAMA & PENYAKIT (INSERT KE hama_penyakit)
-if (isset($_POST['tambah_hama'])) {
-    $nama_hama  = mysqli_real_escape_string($conn, $_POST['nama_hama']);
-    $jenis      = mysqli_real_escape_string($conn, $_POST['jenis']);
-    $gejala     = mysqli_real_escape_string($conn, $_POST['gejala']);
-    $penanganan = mysqli_real_escape_string($conn, $_POST['penanganan']);
-
-    $q_hama = "INSERT INTO hama_penyakit (nama_hama, jenis, gejala, penanganan)
-               VALUES ('$nama_hama', '$jenis', '$gejala', '$penanganan')";
-
-    if (mysqli_query($conn, $q_hama)) {
-        header("Location: hama.php?pesan=berhasil_hama");
-        exit;
-    } else {
-        $error = "Gagal menambah master hama/penyakit: " . mysqli_error($conn);
-    }
+$pests = mysqli_query($conn, 'SELECT * FROM hama_penyakit ORDER BY jenis, nama_hama');
+$batches = mysqli_query($conn, 'SELECT id_batch FROM batch_tanam ORDER BY id_batch DESC');
+$attacks = mysqli_query(
+    $conn,
+    'SELECT s.id_batch, s.id_hama, s.tanggal, s.tingkat_serangan, s.tindakan, h.nama_hama, h.jenis
+     FROM serangan_hama s
+     JOIN hama_penyakit h ON h.id_hama = s.id_hama
+     ORDER BY s.tanggal DESC'
+);
+if (!$pests || !$batches || !$attacks) {
+    die('Gagal memuat data hama dan penyakit: ' . htmlspecialchars(mysqli_error($conn), ENT_QUOTES, 'UTF-8'));
 }
-
-// 4. HAPUS DATA MASTER HAMA & PENYAKIT
-if (isset($_GET['hapus_hama'])) {
-    $id_hapus = (int) $_GET['hapus_hama'];
-    try {
-        mysqli_query($conn, "DELETE FROM hama_penyakit WHERE id_hama = '$id_hapus'");
-        header("Location: hama.php?pesan=hapus_hama");
-        exit;
-    } catch (mysqli_sql_exception $e) {
-        $error = "Data hama/penyakit tidak bisa dihapus karena masih dipakai pada riwayat serangan batch.";
-    }
-}
-
-// 5. AMBIL DATA UNTUK DROPDOWN & TABEL
-$result_batch = mysqli_query($conn, "SELECT batch_tanam.id_batch, tanaman.nama_tanaman, instalasi.nama_instalasi
-                                     FROM batch_tanam
-                                     JOIN tanaman ON batch_tanam.id_tanaman = tanaman.id_tanaman
-                                     JOIN instalasi ON batch_tanam.id_instalasi = instalasi.id_instalasi
-                                     WHERE batch_tanam.status != 'Selesai'
-                                     ORDER BY batch_tanam.id_batch DESC");
-
-$result_hama_dropdown = mysqli_query($conn, "SELECT id_hama, nama_hama, jenis FROM hama_penyakit ORDER BY nama_hama ASC");
-$result_hama          = mysqli_query($conn, "SELECT * FROM hama_penyakit ORDER BY id_hama ASC");
-
-$result_serangan = mysqli_query($conn, "SELECT sh.*, hp.nama_hama, hp.jenis, t.nama_tanaman, i.nama_instalasi
-                                        FROM serangan_hama sh
-                                        JOIN hama_penyakit hp ON sh.id_hama = hp.id_hama
-                                        JOIN batch_tanam bt ON sh.id_batch = bt.id_batch
-                                        JOIN tanaman t ON bt.id_tanaman = t.id_tanaman
-                                        JOIN instalasi i ON bt.id_instalasi = i.id_instalasi
-                                        ORDER BY sh.tanggal DESC, sh.id_batch DESC");
 ?>
-
 <!DOCTYPE html>
 <html lang="id">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Hama & Penyakit - Hydrolog</title>
+    <title>Hama &amp; Penyakit - Hydrolog</title>
     <link rel="stylesheet" href="../assets/css/style.css?v=<?= filemtime(__DIR__ . '/../assets/css/style.css'); ?>">
 </head>
 <body>
     <header class="app-header">
         <div class="header-inner">
-            <a class="brand" href="dashboard.php">
-                <span class="brand-mark" aria-hidden="true">♧</span>
-                <span class="brand-name">Hydro<span>log</span><small>MANAJEMEN &amp; TRACEABILITY</small></span>
-            </a>
-            <div class="header-actions">
-                <span class="user-chip"><?= htmlspecialchars($_SESSION['nama'], ENT_QUOTES, 'UTF-8'); ?> · <?= htmlspecialchars($_SESSION['role'], ENT_QUOTES, 'UTF-8'); ?></span>
-                <a class="logout-link" href="../auth/logout.php">Keluar</a>
-            </div>
+            <a class="brand" href="dashboard.php"><span class="brand-mark" aria-hidden="true">♧</span><span class="brand-name">Hydro<span>log</span><small>MANAJEMEN &amp; TRACEABILITY</small></span></a>
+            <div class="header-actions"><span class="user-chip"><?= htmlspecialchars($_SESSION['nama'], ENT_QUOTES, 'UTF-8'); ?> · <?= htmlspecialchars($_SESSION['role'], ENT_QUOTES, 'UTF-8'); ?></span><a class="logout-link" href="../auth/logout.php">Keluar</a></div>
         </div>
         <nav class="app-nav" aria-label="Navigasi utama">
-            <a href="dashboard.php">Ringkasan</a>
-            <a href="batch.php">Batch Tanam</a>
-            <a href="monitoring.php">Monitoring Nutrisi</a>
-            <a href="bahan.php">Bahan Kebun</a>
-            <a href="hama.php" aria-current="page">Hama &amp; Penyakit</a>
-            <a href="panen.php">Data Panen</a>
-            <a href="tanaman.php">Data Tanaman</a>
-            <a href="instalasi.php">Instalasi Kebun</a>
-            <a href="pesanan.php">Pesanan</a>
+            <a href="dashboard.php">Ringkasan</a><a href="batch.php">Batch Tanam</a><a href="panen.php">Panen</a><a href="monitoring.php">Monitoring Nutrisi</a><a href="bahan.php">Inventaris Bahan</a><a href="pemakaian.php">Pemakaian Bahan</a><a href="hama.php" aria-current="page">Hama &amp; Penyakit</a><a href="tanaman.php">Data Tanaman</a><a href="sistem.php">Sistem Hidroponik</a><a href="instalasi.php">Instalasi Kebun</a><a href="pelanggan_admin.php">Data Pelanggan</a><a href="pesanan.php">Pesanan</a>
         </nav>
     </header>
-
     <main class="page-content">
-        <h1>Pemantauan Hama &amp; Penyakit Tanaman</h1>
-        <p>Catat kejadian serangan hama/penyakit pada batch tanam serta kelola panduan penanganannya.</p>
+        <h1>Hama &amp; penyakit</h1>
+        <p>Kelola referensi gangguan tanaman dan catat serangannya per batch.</p>
+        <?php if ($error): ?><p class="form-message is-error" role="alert"><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8'); ?></p><?php endif; ?>
+        <?php if ($notice): ?><p class="form-message is-success" role="status"><?= htmlspecialchars($notice, ENT_QUOTES, 'UTF-8'); ?></p><?php endif; ?>
 
-        <?php if (isset($_GET['pesan'])): ?>
-            <p style="color: green;">
-                <?php
-                if ($_GET['pesan'] == 'berhasil_serangan') echo "Catatan serangan hama berhasil disimpan!";
-                elseif ($_GET['pesan'] == 'hapus_serangan') echo "Catatan serangan hama berhasil dihapus!";
-                elseif ($_GET['pesan'] == 'berhasil_hama') echo "Data master hama/penyakit berhasil ditambahkan!";
-                elseif ($_GET['pesan'] == 'hapus_hama') echo "Data master hama/penyakit berhasil dihapus!";
-                ?>
-            </p>
-        <?php endif; ?>
-
-        <?php if ($error): ?>
-            <p style="color: red;"><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8'); ?></p>
-        <?php endif; ?>
-
-        <!-- FORM 1: CATAT SERANGAN HAMA PADA BATCH -->
-        <h3>Catat Kejadian Serangan Hama / Penyakit</h3>
-        <form method="POST" action="hama.php">
-            <label>Pilih Batch Tanam:</label><br>
-            <select name="id_batch" required>
-                <option value="">-- Pilih Batch Aktif --</option>
-                <?php while ($bt = mysqli_fetch_assoc($result_batch)): ?>
-                    <option value="<?= $bt['id_batch']; ?>">
-                        Batch #<?= $bt['id_batch']; ?> - <?= htmlspecialchars($bt['nama_tanaman']); ?> (<?= htmlspecialchars($bt['nama_instalasi']); ?>)
-                    </option>
-                <?php endwhile; ?>
-            </select><br><br>
-
-            <label>Jenis Hama / Penyakit:</label><br>
-            <select name="id_hama" required>
-                <option value="">-- Pilih Hama / Penyakit --</option>
-                <?php while ($hp = mysqli_fetch_assoc($result_hama_dropdown)): ?>
-                    <option value="<?= $hp['id_hama']; ?>">
-                        [<?= htmlspecialchars($hp['jenis']); ?>] <?= htmlspecialchars($hp['nama_hama']); ?>
-                    </option>
-                <?php endwhile; ?>
-            </select><br><br>
-
-            <label>Tanggal Ditemukan:</label><br>
-            <input type="date" name="tanggal" required value="<?= date('Y-m-d'); ?>"><br><br>
-
-            <label>Tingkat Serangan:</label><br>
-            <select name="tingkat_serangan" required>
-                <option value="Ringan">Ringan</option>
-                <option value="Sedang">Sedang</option>
-                <option value="Berat">Berat</option>
-            </select><br><br>
-
-            <label>Tindakan Penanganan yang Dilakukan:</label><br>
-            <input type="text" name="tindakan" required placeholder="Contoh: Pemangkasan daun terinfeksi & semprot pestisida nabati"><br><br>
-
-            <button type="submit" name="tambah_serangan">Simpan Catatan Serangan</button>
+        <h3><?= $edit ? 'Ubah referensi' : 'Tambah referensi hama/penyakit'; ?></h3>
+        <form method="post">
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
+            <?php if ($edit): ?><input type="hidden" name="id_hama" value="<?= (int) $edit['id_hama']; ?>"><?php endif; ?>
+            <label>Nama:</label><br><input type="text" name="nama_hama" maxlength="100" required value="<?= htmlspecialchars($edit['nama_hama'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"><br><br>
+            <label>Jenis:</label><br><select name="jenis" required><option value="">Pilih jenis</option><option value="Hama" <?= ($edit['jenis'] ?? '') === 'Hama' ? 'selected' : ''; ?>>Hama</option><option value="Penyakit" <?= ($edit['jenis'] ?? '') === 'Penyakit' ? 'selected' : ''; ?>>Penyakit</option></select><br><br>
+            <label>Gejala:</label><br><textarea name="gejala" rows="3" required><?= htmlspecialchars($edit['gejala'] ?? '', ENT_QUOTES, 'UTF-8'); ?></textarea><br><br>
+            <label>Penanganan:</label><br><textarea name="penanganan" rows="3" required><?= htmlspecialchars($edit['penanganan'] ?? '', ENT_QUOTES, 'UTF-8'); ?></textarea><br><br>
+            <button type="submit" name="simpan_hama" value="1">Simpan referensi</button>
+            <?php if ($edit): ?><a href="hama.php">Batal</a><?php endif; ?>
         </form>
 
-        <hr>
-
-        <!-- TABEL RIWAYAT SERANGAN HAMA -->
-        <h3>Riwayat Serangan Hama pada Batch</h3>
+        <h3>Daftar referensi</h3>
         <div class="data-table-wrap">
-            <table class="data-table data-table-wide">
-                <thead>
-                    <tr>
-                        <th>Tanggal</th>
-                        <th>Batch &amp; Tanaman</th>
-                        <th>Hama / Penyakit</th>
-                        <th>Tingkat</th>
-                        <th>Tindakan Penanganan</th>
-                        <th>Aksi</th>
-                    </tr>
-                </thead>
+            <table class="data-table data-table-compact">
+                <thead><tr><th>Nama</th><th>Jenis</th><th>Gejala</th><th>Penanganan</th><th>Aksi</th></tr></thead>
                 <tbody>
-                    <?php while ($sh = mysqli_fetch_assoc($result_serangan)): 
-                        $badge = 'is-processing';
-                        if ($sh['tingkat_serangan'] === 'Ringan') $badge = 'is-complete';
-                        elseif ($sh['tingkat_serangan'] === 'Berat') $badge = 'is-warning';
-                    ?>
-                    <tr>
-                        <td><?= date('d/m/Y', strtotime($sh['tanggal'])); ?></td>
-                        <td>Batch #<?= $sh['id_batch']; ?> - <?= htmlspecialchars($sh['nama_tanaman']); ?> <small>(<?= htmlspecialchars($sh['nama_instalasi']); ?>)</small></td>
-                        <td><strong><?= htmlspecialchars($sh['nama_hama']); ?></strong> <small>(<?= htmlspecialchars($sh['jenis']); ?>)</small></td>
-                        <td><span class="table-status <?= $badge; ?>"><?= htmlspecialchars($sh['tingkat_serangan']); ?></span></td>
-                        <td><?= htmlspecialchars($sh['tindakan']); ?></td>
-                        <td>
-                            <a href="hama.php?hapus_serangan=1&batch=<?= $sh['id_batch']; ?>&hama=<?= $sh['id_hama']; ?>&tgl=<?= urlencode($sh['tanggal']); ?>" onclick="return confirm('Yakin ingin menghapus catatan serangan ini?');">Hapus</a>
-                        </td>
-                    </tr>
+                    <?php if (mysqli_num_rows($pests) === 0): ?><tr><td colspan="5">Belum ada referensi hama/penyakit.</td></tr><?php endif; ?>
+                    <?php while ($pest = mysqli_fetch_assoc($pests)): ?>
+                        <tr>
+                            <td><?= htmlspecialchars($pest['nama_hama'], ENT_QUOTES, 'UTF-8'); ?></td>
+                            <td><?= htmlspecialchars($pest['jenis'], ENT_QUOTES, 'UTF-8'); ?></td>
+                            <td><?= htmlspecialchars($pest['gejala'], ENT_QUOTES, 'UTF-8'); ?></td>
+                            <td><?= htmlspecialchars($pest['penanganan'], ENT_QUOTES, 'UTF-8'); ?></td>
+                            <td><a href="hama.php?edit=<?= (int) $pest['id_hama']; ?>">Edit</a><form method="post" class="inline-action-form" onsubmit="return confirm('Hapus referensi ini?');"><input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>"><input type="hidden" name="id_hama" value="<?= (int) $pest['id_hama']; ?>"><button type="submit" name="hapus_hama" value="1">Hapus</button></form></td>
+                        </tr>
                     <?php endwhile; ?>
                 </tbody>
             </table>
         </div>
 
-        <hr>
-
-        <!-- FORM 2: TAMBAH DATA MASTER HAMA & PENYAKIT -->
-        <h3>Tambah Data Master Hama / Penyakit</h3>
-        <form method="POST" action="hama.php">
-            <label>Nama Hama / Penyakit:</label><br>
-            <input type="text" name="nama_hama" required placeholder="Contoh: Kutu Daun (Aphids) / Busuk Akar"><br><br>
-
-            <label>Kategori:</label><br>
-            <select name="jenis" required>
-                <option value="Hama">Hama</option>
-                <option value="Penyakit">Penyakit</option>
-            </select><br><br>
-
-            <label>Gejala Umum:</label><br>
-            <textarea name="gejala" rows="2" required placeholder="Contoh: Daun mengeriting, menguning, terdapat koloni serangga kecil di balik daun"></textarea><br><br>
-
-            <label>Standar Penanganan:</label><br>
-            <textarea name="penanganan" rows="2" required placeholder="Contoh: Isolasi tanaman, semprot larutan neem oil, bersihkan instalasi"></textarea><br><br>
-
-            <button type="submit" name="tambah_hama">Simpan Master Hama / Penyakit</button>
+        <h3>Catat serangan pada batch</h3>
+        <form method="post">
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
+            <label>Batch:</label><br><select name="id_batch" required><option value="">Pilih batch</option><?php while ($batch = mysqli_fetch_assoc($batches)): ?><option value="<?= (int) $batch['id_batch']; ?>">Batch #<?= (int) $batch['id_batch']; ?></option><?php endwhile; ?></select><br><br>
+            <label>Hama/penyakit:</label><br><select name="serangan_id_hama" required><option value="">Pilih referensi</option><?php mysqli_data_seek($pests, 0); while ($pest = mysqli_fetch_assoc($pests)): ?><option value="<?= (int) $pest['id_hama']; ?>"><?= htmlspecialchars($pest['nama_hama'], ENT_QUOTES, 'UTF-8'); ?> (<?= htmlspecialchars($pest['jenis'], ENT_QUOTES, 'UTF-8'); ?>)</option><?php endwhile; ?></select><br><br>
+            <label>Tanggal:</label><br><input type="date" name="tanggal" value="<?= date('Y-m-d'); ?>" required><br><br>
+            <label>Tingkat serangan:</label><br><select name="tingkat_serangan" required><option value="">Pilih tingkat</option><option>Ringan</option><option>Sedang</option><option>Berat</option></select><br><br>
+            <label>Tindakan:</label><br><textarea name="tindakan" rows="3" required></textarea><br><br>
+            <button type="submit" name="tambah_serangan" value="1">Simpan serangan</button>
         </form>
 
-        <hr>
-
-        <!-- TABEL DAFTAR MASTER HAMA & PENYAKIT -->
-        <h3>Daftar Master Hama &amp; Penyakit</h3>
+        <h3>Riwayat serangan</h3>
         <div class="data-table-wrap">
-            <table class="data-table data-table-wide">
-                <thead>
-                    <tr>
-                        <th>ID</th>
-                        <th>Nama Hama / Penyakit</th>
-                        <th>Kategori</th>
-                        <th>Gejala</th>
-                        <th>Standar Penanganan</th>
-                        <th>Aksi</th>
-                    </tr>
-                </thead>
+            <table class="data-table data-table-compact">
+                <thead><tr><th>Tanggal</th><th>Batch</th><th>Hama/penyakit</th><th>Tingkat</th><th>Tindakan</th><th>Aksi</th></tr></thead>
                 <tbody>
-                    <?php while ($row = mysqli_fetch_assoc($result_hama)): ?>
-                    <tr>
-                        <td>#<?= $row['id_hama']; ?></td>
-                        <td><strong><?= htmlspecialchars($row['nama_hama']); ?></strong></td>
-                        <td><?= htmlspecialchars($row['jenis']); ?></td>
-                        <td><?= htmlspecialchars($row['gejala']); ?></td>
-                        <td><?= htmlspecialchars($row['penanganan']); ?></td>
-                        <td>
-                            <a href="hama.php?hapus_hama=<?= $row['id_hama']; ?>" onclick="return confirm('Yakin ingin menghapus master hama/penyakit ini?');">Hapus</a>
-                        </td>
-                    </tr>
+                    <?php if (mysqli_num_rows($attacks) === 0): ?><tr><td colspan="6">Belum ada catatan serangan.</td></tr><?php endif; ?>
+                    <?php while ($attack = mysqli_fetch_assoc($attacks)): ?>
+                        <tr>
+                            <td><?= htmlspecialchars($attack['tanggal'], ENT_QUOTES, 'UTF-8'); ?></td><td>#<?= (int) $attack['id_batch']; ?></td>
+                            <td><?= htmlspecialchars($attack['nama_hama'], ENT_QUOTES, 'UTF-8'); ?> (<?= htmlspecialchars($attack['jenis'], ENT_QUOTES, 'UTF-8'); ?>)</td>
+                            <td><?= htmlspecialchars($attack['tingkat_serangan'], ENT_QUOTES, 'UTF-8'); ?></td><td><?= htmlspecialchars($attack['tindakan'], ENT_QUOTES, 'UTF-8'); ?></td>
+                            <td><form method="post" class="inline-action-form" onsubmit="return confirm('Hapus catatan serangan ini?');"><input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>"><input type="hidden" name="id_batch" value="<?= (int) $attack['id_batch']; ?>"><input type="hidden" name="serangan_id_hama" value="<?= (int) $attack['id_hama']; ?>"><input type="hidden" name="tanggal" value="<?= htmlspecialchars($attack['tanggal'], ENT_QUOTES, 'UTF-8'); ?>"><button type="submit" name="hapus_serangan" value="1">Hapus</button></form></td>
+                        </tr>
                     <?php endwhile; ?>
                 </tbody>
             </table>
