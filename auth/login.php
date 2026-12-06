@@ -93,13 +93,10 @@ if (isset($_POST['login'])){
                 </span>
                 <button type="submit" name="login">Masuk <span aria-hidden="true">→</span></button>
             </form>
-            <details class="login-hint">
-                <summary>Akun demo</summary>
-                <div>
-                    <strong>Akun bawaan sistem</strong>
-                    Admin: admin / admin123 · Petani: petani / petani123 · Pelanggan: pelanggan / pelanggan123
-                </div>
-            </details>
+            <aside class="login-hint">
+                <strong>Akun demo</strong>
+                Admin: admin / admin123 · Petani: petani / petani123 · Pelanggan: pelanggan / pelanggan123
+            </aside>
         </section>
     </main>
 </body>

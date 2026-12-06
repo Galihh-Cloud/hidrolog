@@ -1665,6 +1665,7 @@ body:not(.login-page) {
         max-height: calc(100vh - 150px);
         align-items: stretch;
         flex-direction: column;
+        justify-content: flex-start;
         gap: 5px;
         overflow-x: visible;
         overflow-y: auto;
@@ -2656,32 +2657,16 @@ body:not(.login-page) {
 
 .login-hint {
     margin-top: 14px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-}
-
-.login-hint summary {
-    width: fit-content;
-    color: var(--muted);
-    cursor: pointer;
-    font-size: 11px;
-}
-
-.login-hint[open] {
     padding: 12px;
     border: 1px solid var(--line);
     border-radius: 9px;
     background: var(--green-50);
-}
-
-.login-hint[open] div {
     color: var(--muted);
     font-size: 11px;
     line-height: 1.6;
 }
 
-.login-hint[open] strong {
+.login-hint strong {
     display: block;
     margin-bottom: 4px;
     color: var(--green-950);
@@ -2755,5 +2740,71 @@ body:not(.login-page) {
 
     .login-area {
         padding: 38px 12px 30px;
+    }
+}
+
+@media (min-width: 901px) and (max-height: 700px) {
+    .login-page {
+        min-height: calc(100vh - 32px);
+        margin: 16px auto;
+        padding: 12px;
+    }
+
+    .login-story {
+        padding: clamp(18px, 3vh, 28px) clamp(22px, 3vw, 34px) 18px;
+    }
+
+    .story-copy h1 {
+        margin: 14px 0 9px;
+        font-size: clamp(28px, 3vw, 36px);
+    }
+
+    .story-copy > p {
+        font-size: 12px;
+        line-height: 1.5;
+    }
+
+    .login-illustration {
+        height: clamp(90px, 18vh, 126px);
+        margin-bottom: 12px;
+    }
+
+    .login-area {
+        padding: 18px clamp(24px, 4vw, 48px);
+    }
+
+    .login-card > .brand {
+        margin-bottom: 8px;
+    }
+
+    .login-card h2 {
+        font-size: 24px;
+    }
+
+    .login-card .login-description {
+        margin-bottom: 14px;
+    }
+
+    .login-card form {
+        gap: 6px;
+    }
+
+    .login-card label {
+        margin-top: 3px;
+    }
+
+    .login-card .login-input-wrap input {
+        min-height: 40px;
+    }
+
+    .login-card button {
+        min-height: 42px;
+        margin-top: 8px;
+    }
+
+    .login-hint {
+        margin-top: 10px;
+        padding: 9px;
+        font-size: 10px;
     }
 }
