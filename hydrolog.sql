@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: localhost:3306
--- Generation Time: Dec 06, 2026 at 07:28 AM
+-- Generation Time: Dec 06, 2026 at 12:19 PM
 -- Server version: 8.0.30
 -- PHP Version: 8.5.12
 
@@ -128,7 +128,8 @@ INSERT INTO `detail_penjualan` (`id_penjualan`, `id_panen`, `berat_kg`, `harga_p
 (1, 1, '20.00', '22000.00'),
 (2, 1, '5.50', '20000.00'),
 (2, 2, '5.00', '15000.00'),
-(3, 4, '5.00', '10000.00');
+(3, 4, '5.00', '10000.00'),
+(4, 5, '2.00', '15000.00');
 
 -- --------------------------------------------------------
 
@@ -248,6 +249,7 @@ CREATE TABLE `panen` (
   `tgl_panen` date NOT NULL,
   `berat_kg` decimal(10,2) NOT NULL,
   `grade` varchar(20) DEFAULT NULL,
+  `harga_per_kg` decimal(12,2) NOT NULL DEFAULT '0.00',
   `id_batch` int NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -255,10 +257,11 @@ CREATE TABLE `panen` (
 -- Dumping data for table `panen`
 --
 
-INSERT INTO `panen` (`id_panen`, `tgl_panen`, `berat_kg`, `grade`, `id_batch`) VALUES
-(1, '2026-12-01', '25.50', 'Grade A', 1),
-(2, '2026-12-02', '5.00', 'Grade B', 1),
-(4, '2026-12-06', '20.00', 'Grade A (Super)', 2);
+INSERT INTO `panen` (`id_panen`, `tgl_panen`, `berat_kg`, `grade`, `harga_per_kg`, `id_batch`) VALUES
+(1, '2026-12-01', '25.50', 'Grade A', '0.00', 1),
+(2, '2026-12-02', '5.00', 'Grade B', '0.00', 1),
+(4, '2026-12-06', '20.00', 'Grade A (Super)', '0.00', 2),
+(5, '2026-12-07', '100.00', 'Grade A', '15000.00', 1);
 
 -- --------------------------------------------------------
 
@@ -316,7 +319,7 @@ CREATE TABLE `penjualan` (
   `id_penjualan` int NOT NULL,
   `tanggal` datetime NOT NULL,
   `id_pelanggan` int NOT NULL,
-  `id_user` int NOT NULL,
+  `id_user` int DEFAULT NULL,
   `status_pesanan` varchar(30) NOT NULL DEFAULT 'Diproses',
   `kurir_pengiriman` varchar(100) DEFAULT NULL,
   `nomor_resi` varchar(100) DEFAULT NULL,
@@ -331,7 +334,8 @@ CREATE TABLE `penjualan` (
 INSERT INTO `penjualan` (`id_penjualan`, `tanggal`, `id_pelanggan`, `id_user`, `status_pesanan`, `kurir_pengiriman`, `nomor_resi`, `catatan_pengiriman`, `diperbarui_pada`) VALUES
 (1, '2026-12-01 14:00:00', 1, 2, 'Diproses', NULL, NULL, NULL, '2026-12-06 10:08:43'),
 (2, '2026-12-02 10:30:00', 2, 2, 'Diproses', NULL, NULL, NULL, '2026-12-06 10:08:43'),
-(3, '2026-12-06 03:22:00', 1, 1, 'Dikirim', 'Kurir Internal', 'HDL-20261206-03', NULL, '2026-12-06 10:34:11');
+(3, '2026-12-06 03:22:00', 1, 1, 'Dikirim', 'Kurir Internal', 'HDL-20261206-03', NULL, '2026-12-06 10:34:11'),
+(4, '2026-12-06 19:16:31', 1, 1, 'Dikirim', 'JNE', 'HDL-20261206-03', NULL, '2026-12-06 19:17:49');
 
 -- --------------------------------------------------------
 
@@ -404,16 +408,18 @@ CREATE TABLE `tanaman` (
   `ph_min` decimal(4,2) DEFAULT NULL,
   `ph_max` decimal(4,2) DEFAULT NULL,
   `ppm_min` int DEFAULT NULL,
-  `ppm_max` int DEFAULT NULL
+  `ppm_max` int DEFAULT NULL,
+  `gambar` varchar(255) DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 --
 -- Dumping data for table `tanaman`
 --
 
-INSERT INTO `tanaman` (`id_tanaman`, `nama_tanaman`, `umur_panen_hari`, `ph_min`, `ph_max`, `ppm_min`, `ppm_max`) VALUES
-(1, 'Selada Hijau', 30, '5.50', '6.50', 560, 840),
-(2, 'Pakcoy', 28, '6.00', '7.00', 1050, 1400);
+INSERT INTO `tanaman` (`id_tanaman`, `nama_tanaman`, `umur_panen_hari`, `ph_min`, `ph_max`, `ppm_min`, `ppm_max`, `gambar`) VALUES
+(1, 'Selada Hijau', 30, '5.50', '6.50', 560, 840, NULL),
+(2, 'Pakcoy', 28, '6.00', '7.00', 1050, 1400, 'tanaman_1796553170_bf5e32e7.jpg'),
+(4, 'Bayam ', 25, '5.50', '6.50', 30, 42, 'tanaman_1796553046_73613991.jpg');
 
 -- --------------------------------------------------------
 
@@ -605,7 +611,7 @@ ALTER TABLE `monitoring_nutrisi`
 -- AUTO_INCREMENT for table `panen`
 --
 ALTER TABLE `panen`
-  MODIFY `id_panen` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=5;
+  MODIFY `id_panen` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=6;
 
 --
 -- AUTO_INCREMENT for table `pelanggan`
@@ -617,7 +623,7 @@ ALTER TABLE `pelanggan`
 -- AUTO_INCREMENT for table `penjualan`
 --
 ALTER TABLE `penjualan`
-  MODIFY `id_penjualan` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=4;
+  MODIFY `id_penjualan` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=5;
 
 --
 -- AUTO_INCREMENT for table `sistem_hidroponik`
@@ -629,7 +635,7 @@ ALTER TABLE `sistem_hidroponik`
 -- AUTO_INCREMENT for table `tanaman`
 --
 ALTER TABLE `tanaman`
-  MODIFY `id_tanaman` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=4;
+  MODIFY `id_tanaman` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=5;
 
 --
 -- AUTO_INCREMENT for table `users`
