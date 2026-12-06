@@ -1,6 +1,6 @@
 <?php
 require_once '../auth/role_guard.php';
-require_roles(['admin', 'petani'], '../auth/login.php', 'pelanggan.php');
+require_roles(['admin'], '../auth/login.php', 'dashboard.php');
 require '../config/koneksi.php';
 
 if (empty($_SESSION['csrf_token'])) {
@@ -269,20 +269,7 @@ while ($available_lot = mysqli_fetch_assoc($available_lots_result)) {
                 <a class="logout-link" href="../auth/logout.php">Keluar</a>
             </div>
         </div>
-        <nav class="app-nav" aria-label="Navigasi utama">
-            <a href="dashboard.php">Ringkasan</a>
-            <a href="batch.php">Batch Tanam</a>
-            <a href="panen.php">Panen</a>
-            <a href="monitoring.php">Monitoring Nutrisi</a>
-            <a href="bahan.php">Inventaris Bahan</a>
-            <a href="pemakaian.php">Pemakaian Bahan</a>
-            <a href="hama.php">Hama &amp; Penyakit</a>
-            <a href="tanaman.php">Data Tanaman</a>
-            <a href="sistem.php">Sistem Hidroponik</a>
-            <a href="instalasi.php">Instalasi Kebun</a>
-            <a href="pelanggan_admin.php">Data Pelanggan</a>
-            <a href="pesanan.php" aria-current="page">Pesanan</a>
-        </nav>
+        <?php render_app_navigation(basename($_SERVER['PHP_SELF'])); ?>
     </header>
 
     <main class="page-content">

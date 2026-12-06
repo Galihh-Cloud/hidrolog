@@ -78,7 +78,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 mysqli_stmt_close($deduct);
                 mysqli_commit($conn);
-                header('Location: pemakaian.php?pesan=berhasil_hapus');
+                header('Location: pemakaian.php?pesan=berhasil_tambah');
                 exit;
             } catch (DomainException $exception) {
                 mysqli_rollback($conn);
@@ -131,7 +131,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             mysqli_stmt_close($delete);
             mysqli_commit($conn);
-            header('Location: pemakaian.php?pesan=berhasil_tambah');
+            header('Location: pemakaian.php?pesan=berhasil_hapus');
             exit;
         } catch (DomainException $exception) {
             mysqli_rollback($conn);
@@ -171,9 +171,7 @@ if (!$batches || !$materials || !$usages) {
             <a class="brand" href="dashboard.php"><span class="brand-mark" aria-hidden="true">♧</span><span class="brand-name">Hydro<span>log</span><small>MANAJEMEN &amp; TRACEABILITY</small></span></a>
             <div class="header-actions"><span class="user-chip"><?= htmlspecialchars($_SESSION['nama'], ENT_QUOTES, 'UTF-8'); ?> · <?= htmlspecialchars($_SESSION['role'], ENT_QUOTES, 'UTF-8'); ?></span><a class="logout-link" href="../auth/logout.php">Keluar</a></div>
         </div>
-        <nav class="app-nav" aria-label="Navigasi utama">
-            <a href="dashboard.php">Ringkasan</a><a href="batch.php">Batch Tanam</a><a href="panen.php">Panen</a><a href="monitoring.php">Monitoring Nutrisi</a><a href="bahan.php">Inventaris Bahan</a><a href="pemakaian.php" aria-current="page">Pemakaian Bahan</a><a href="hama.php">Hama &amp; Penyakit</a><a href="tanaman.php">Data Tanaman</a><a href="sistem.php">Sistem Hidroponik</a><a href="instalasi.php">Instalasi Kebun</a><a href="pelanggan_admin.php">Data Pelanggan</a><a href="pesanan.php">Pesanan</a>
-        </nav>
+        <?php render_app_navigation(basename($_SERVER['PHP_SELF'])); ?>
     </header>
     <main class="page-content">
         <h1>Pemakaian bahan</h1>
