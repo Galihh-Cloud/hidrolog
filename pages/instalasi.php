@@ -97,8 +97,12 @@ $result_instalasi = mysqli_query($conn, "SELECT instalasi.*, sistem_hidroponik.n
             <a href="dashboard.php">Ringkasan</a>
             <a href="batch.php">Batch Tanam</a>
             <a href="monitoring.php">Monitoring Nutrisi</a>
+            <a href="bahan.php">Bahan Kebun</a>
+            <a href="hama.php">Hama &amp; Penyakit</a>
+            <a href="panen.php">Data Panen</a>
             <a href="tanaman.php">Data Tanaman</a>
             <a href="instalasi.php" aria-current="page">Instalasi Kebun</a>
+            <a href="pesanan.php">Pesanan</a>
         </nav>
     </header>
     <main class="page-content">

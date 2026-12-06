@@ -4,7 +4,7 @@ require_roles(['admin', 'petani'], '../auth/login.php', 'pelanggan.php');
 
 require '../config/koneksi.php';
 
-$active_batches = mysqli_query($conn, "SELECT COUNT(*) AS total FROM batch_tanam WHERE status <> 'Panen'");
+$active_batches = mysqli_query($conn, "SELECT COUNT(*) AS total FROM batch_tanam WHERE status NOT IN ('Panen', 'Selesai')");
 $plant_count = mysqli_query($conn, "SELECT COUNT(*) AS total FROM tanaman");
 $installation_count = mysqli_query($conn, "SELECT COUNT(*) AS total FROM instalasi");
 $monitoring_count = mysqli_query($conn, "SELECT COUNT(*) AS total FROM monitoring_nutrisi");
@@ -60,10 +60,13 @@ $stats = [
                 <a class="logout-link" href="../auth/logout.php">Keluar</a>
             </div>
         </div>
-        <nav class="app-nav" aria-label="Navigasi utama">
+       <nav class="app-nav" aria-label="Navigasi utama">
             <a href="dashboard.php" aria-current="page">Ringkasan</a>
             <a href="batch.php">Batch Tanam</a>
             <a href="monitoring.php">Monitoring Nutrisi</a>
+            <a href="bahan.php">Bahan Kebun</a>
+            <a href="hama.php">Hama &amp; Penyakit</a>
+            <a href="panen.php">Data Panen</a>
             <a href="tanaman.php">Data Tanaman</a>
             <a href="instalasi.php">Instalasi Kebun</a>
             <a href="pesanan.php">Pesanan</a>
@@ -126,7 +129,7 @@ $stats = [
                                 <tr><td class="dashboard-empty" colspan="4">Belum ada batch tanam. Mulai siklus pertama Anda.</td></tr>
                             <?php else: ?>
                                 <?php while ($batch = mysqli_fetch_assoc($recent_batches)): ?>
-                                    <?php $is_harvested = $batch['status'] === 'Panen'; ?>
+                                    <?php $is_harvested = in_array($batch['status'], ['Panen', 'Selesai'], true); ?>
                                     <tr>
                                         <td>
                                             <strong><?= htmlspecialchars($batch['nama_tanaman'], ENT_QUOTES, 'UTF-8'); ?></strong>
@@ -185,6 +188,12 @@ $stats = [
                     <h3>Batch Tanam</h3>
                     <p>Buat siklus tanam dan pantau estimasi waktu panen.</p>
                     <a href="batch.php">Kelola batch <span aria-hidden="true">→</span></a>
+                </article>
+                <article class="dashboard-card">
+                    <span class="card-icon" aria-hidden="true">❖</span>
+                    <h3>Data Panen</h3>
+                    <p>Catat hasil panen batch dan pantau ketersediaan stok.</p>
+                    <a href="panen.php">Kelola panen <span aria-hidden="true">→</span></a>
                 </article>
                 <article class="dashboard-card">
                     <span class="card-icon" aria-hidden="true">⌁</span>

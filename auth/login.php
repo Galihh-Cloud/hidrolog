@@ -88,7 +88,7 @@ if (isset($_POST['login'])){
             </form>
             <aside class="login-hint">
                 <strong>Akun bawaan sistem</strong>
-                Admin: admin / admin123 · Petani: petani / petani123 · Pelanggan: resto_hijau / pelanggan123
+                Admin: admin / admin123 · Petani: petani / petani123 · Pelanggan: pelanggan / pelanggan123
             </aside>
         </section>
     </main>

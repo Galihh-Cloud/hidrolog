@@ -12,14 +12,18 @@ if (isset($_POST['tambah'])){
     $ppm_min            = (int) $_POST['ppm_min'];
     $ppm_max            = (int) $_POST['ppm_max'];
 
-    $query_tambah = "INSERT INTO tanaman (nama_tanaman, umur_panen_hari, ph_min, ph_max, ppm_min, ppm_max)
-                      VALUES ('$nama_tanaman', '$umur_panen_hari', '$ph_min', '$ph_max', '$ppm_min', '$ppm_max')";
-
-    if (mysqli_query($conn, $query_tambah)){
-        header("Location: tanaman.php?pesan=berhasil_tambah");
-        exit;
+    if ($ph_min >= $ph_max || $ppm_min >= $ppm_max) {
+        $error = "Nilai minimal pH dan PPM harus lebih kecil daripada nilai maksimalnya!";
     } else {
-        $error = "Gagal menambah data: " . mysqli_error($conn);
+        $query_tambah = "INSERT INTO tanaman (nama_tanaman, umur_panen_hari, ph_min, ph_max, ppm_min, ppm_max)
+                          VALUES ('$nama_tanaman', '$umur_panen_hari', '$ph_min', '$ph_max', '$ppm_min', '$ppm_max')";
+
+        if (mysqli_query($conn, $query_tambah)){
+            header("Location: tanaman.php?pesan=berhasil_tambah");
+            exit;
+        } else {
+            $error = "Gagal menambah data: " . mysqli_error($conn);
+        }
     }
 }
 
@@ -33,20 +37,24 @@ if (isset($_POST['update'])) {
     $ppm_min            = (int) $_POST['ppm_min'];
     $ppm_max            = (int) $_POST['ppm_max'];
 
-    $query_update = "UPDATE tanaman SET 
-                        nama_tanaman = '$nama_tanaman',
-                        umur_panen_hari = '$umur_panen_hari',
-                        ph_min = '$ph_min',
-                        ph_max = '$ph_max',
-                        ppm_min = '$ppm_min',
-                        ppm_max = '$ppm_max'
-                    WHERE id_tanaman = '$id_tanaman'";
-
-    if (mysqli_query($conn, $query_update)) {
-        header("Location: tanaman.php?pesan=berhasil_update");
-        exit;
+    if ($ph_min >= $ph_max || $ppm_min >= $ppm_max) {
+        $error = "Nilai minimal pH dan PPM harus lebih kecil daripada nilai maksimalnya!";
     } else {
-        $error = "Gagal mengubah data: " . mysqli_error($conn);
+        $query_update = "UPDATE tanaman SET 
+                            nama_tanaman = '$nama_tanaman',
+                            umur_panen_hari = '$umur_panen_hari',
+                            ph_min = '$ph_min',
+                            ph_max = '$ph_max',
+                            ppm_min = '$ppm_min',
+                            ppm_max = '$ppm_max'
+                        WHERE id_tanaman = '$id_tanaman'";
+
+        if (mysqli_query($conn, $query_update)) {
+            header("Location: tanaman.php?pesan=berhasil_update");
+            exit;
+        } else {
+            $error = "Gagal mengubah data: " . mysqli_error($conn);
+        }
     }
 }
 
@@ -99,8 +107,12 @@ $result_tanaman = mysqli_query($conn, "SELECT * FROM tanaman ORDER BY id_tanaman
             <a href="dashboard.php">Ringkasan</a>
             <a href="batch.php">Batch Tanam</a>
             <a href="monitoring.php">Monitoring Nutrisi</a>
+            <a href="bahan.php">Bahan Kebun</a>
+            <a href="hama.php">Hama &amp; Penyakit</a>
+            <a href="panen.php">Data Panen</a>
             <a href="tanaman.php" aria-current="page">Data Tanaman</a>
             <a href="instalasi.php">Instalasi Kebun</a>
+            <a href="pesanan.php">Pesanan</a>
         </nav>
     </header>
     <main class="page-content">

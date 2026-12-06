@@ -78,8 +78,12 @@ $result_monitoring = mysqli_query($conn, "SELECT m.*, b.id_batch, t.nama_tanaman
             <a href="dashboard.php">Ringkasan</a>
             <a href="batch.php">Batch Tanam</a>
             <a href="monitoring.php" aria-current="page">Monitoring Nutrisi</a>
+            <a href="bahan.php">Bahan Kebun</a>
+            <a href="hama.php">Hama &amp; Penyakit</a>
+            <a href="panen.php">Data Panen</a>
             <a href="tanaman.php">Data Tanaman</a>
             <a href="instalasi.php">Instalasi Kebun</a>
+            <a href="pesanan.php">Pesanan</a>
         </nav>
     </header>
     <main class="page-content">

@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: localhost:3306
--- Generation Time: Dec 03, 2026 at 04:13 PM
+-- Generation Time: Dec 06, 2026 at 07:28 AM
 -- Server version: 8.0.30
 -- PHP Version: 8.5.12
 
@@ -84,8 +84,9 @@ CREATE TABLE `batch_tanam` (
 --
 
 INSERT INTO `batch_tanam` (`id_batch`, `tgl_tanam`, `tgl_semai`, `estimasi_panen`, `jumlah_bibit`, `status`, `id_tanaman`, `id_instalasi`) VALUES
-(1, '2026-11-01', '2026-10-20', '2026-12-01', 180, 'Panen', 1, 1),
-(2, '2026-11-20', '2026-11-08', '2026-12-18', 140, 'Tumbuh', 2, 2);
+(1, '2026-11-01', '2026-10-01', '2026-12-01', 180, 'Panen', 1, 1),
+(2, '2026-11-20', '2026-11-08', '2026-12-18', 140, 'Selesai', 2, 2),
+(3, '2026-12-08', '2026-12-02', '2027-01-07', 10, 'Selesai', 1, 1);
 
 -- --------------------------------------------------------
 
@@ -126,7 +127,8 @@ CREATE TABLE `detail_penjualan` (
 INSERT INTO `detail_penjualan` (`id_penjualan`, `id_panen`, `berat_kg`, `harga_per_kg`) VALUES
 (1, 1, '20.00', '22000.00'),
 (2, 1, '5.50', '20000.00'),
-(2, 2, '5.00', '15000.00');
+(2, 2, '5.00', '15000.00'),
+(3, 4, '5.00', '10000.00');
 
 -- --------------------------------------------------------
 
@@ -255,7 +257,8 @@ CREATE TABLE `panen` (
 
 INSERT INTO `panen` (`id_panen`, `tgl_panen`, `berat_kg`, `grade`, `id_batch`) VALUES
 (1, '2026-12-01', '25.50', 'Grade A', 1),
-(2, '2026-12-02', '5.00', 'Grade B', 1);
+(2, '2026-12-02', '5.00', 'Grade B', 1),
+(4, '2026-12-06', '20.00', 'Grade A (Super)', 2);
 
 -- --------------------------------------------------------
 
@@ -265,20 +268,20 @@ INSERT INTO `panen` (`id_panen`, `tgl_panen`, `berat_kg`, `grade`, `id_batch`) V
 
 CREATE TABLE `pelanggan` (
   `id_pelanggan` int NOT NULL,
-  `id_user` int DEFAULT NULL,
   `nama_pelanggan` varchar(100) NOT NULL,
   `kontak` varchar(20) DEFAULT NULL,
   `alamat` text,
-  `jenis` varchar(30) DEFAULT NULL
+  `jenis` varchar(30) DEFAULT NULL,
+  `id_user` int DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 --
 -- Dumping data for table `pelanggan`
 --
 
-INSERT INTO `pelanggan` (`id_pelanggan`, `id_user`, `nama_pelanggan`, `kontak`, `alamat`, `jenis`) VALUES
-(1, 3, 'GreenSalad Bistro', '081234567890', 'Jl. Setiabudi No. 45, Bandung', 'Restoran'),
-(2, NULL, 'Pasar Modern Setiabudi', '081987654321', 'Jl. Dr. Setiabudi No. 120, Bandung', 'Pasar');
+INSERT INTO `pelanggan` (`id_pelanggan`, `nama_pelanggan`, `kontak`, `alamat`, `jenis`, `id_user`) VALUES
+(1, 'Resto Sehat Bandung', '081234567890', 'Jl. Setiabudi No. 45, Bandung', 'Restoran', 3),
+(2, 'Pasar Modern Setiabudi', '081987654321', 'Jl. Dr. Setiabudi No. 120, Bandung', 'Pasar', NULL);
 
 -- --------------------------------------------------------
 
@@ -314,20 +317,21 @@ CREATE TABLE `penjualan` (
   `tanggal` datetime NOT NULL,
   `id_pelanggan` int NOT NULL,
   `id_user` int NOT NULL,
-  `status_pesanan` varchar(20) NOT NULL DEFAULT 'Diproses',
+  `status_pesanan` varchar(30) NOT NULL DEFAULT 'Diproses',
   `kurir_pengiriman` varchar(100) DEFAULT NULL,
   `nomor_resi` varchar(100) DEFAULT NULL,
   `catatan_pengiriman` varchar(255) DEFAULT NULL,
-  `diperbarui_pada` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+  `diperbarui_pada` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 --
 -- Dumping data for table `penjualan`
 --
 
-INSERT INTO `penjualan` (`id_penjualan`, `tanggal`, `id_pelanggan`, `id_user`) VALUES
-(1, '2026-12-01 14:00:00', 1, 2),
-(2, '2026-12-02 10:30:00', 2, 2);
+INSERT INTO `penjualan` (`id_penjualan`, `tanggal`, `id_pelanggan`, `id_user`, `status_pesanan`, `kurir_pengiriman`, `nomor_resi`, `catatan_pengiriman`, `diperbarui_pada`) VALUES
+(1, '2026-12-01 14:00:00', 1, 2, 'Diproses', NULL, NULL, NULL, '2026-12-06 10:08:43'),
+(2, '2026-12-02 10:30:00', 2, 2, 'Diproses', NULL, NULL, NULL, '2026-12-06 10:08:43'),
+(3, '2026-12-06 03:22:00', 1, 1, 'Dikirim', 'Kurir Internal', 'HDL-20261206-03', NULL, '2026-12-06 10:34:11');
 
 -- --------------------------------------------------------
 
@@ -432,7 +436,7 @@ CREATE TABLE `users` (
 INSERT INTO `users` (`id_user`, `nama`, `username`, `password`, `role`) VALUES
 (1, 'Admin HydroLog', 'admin', 'admin123', 'admin'),
 (2, 'Petani Budi', 'petani', 'petani123', 'petani'),
-(3, 'GreenSalad Bistro', 'resto_hijau', 'pelanggan123', 'pelanggan');
+(3, 'Resto Sehat Bandung', 'pelanggan', 'pelanggan123', 'pelanggan');
 
 --
 -- Indexes for dumped tables
@@ -514,8 +518,7 @@ ALTER TABLE `panen`
 -- Indexes for table `pelanggan`
 --
 ALTER TABLE `pelanggan`
-  ADD PRIMARY KEY (`id_pelanggan`),
-  ADD UNIQUE KEY `id_user` (`id_user`);
+  ADD PRIMARY KEY (`id_pelanggan`);
 
 --
 -- Indexes for table `pemakaian_bahan`
@@ -578,7 +581,7 @@ ALTER TABLE `bahan`
 -- AUTO_INCREMENT for table `batch_tanam`
 --
 ALTER TABLE `batch_tanam`
-  MODIFY `id_batch` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=3;
+  MODIFY `id_batch` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=4;
 
 --
 -- AUTO_INCREMENT for table `hama_penyakit`
@@ -590,19 +593,19 @@ ALTER TABLE `hama_penyakit`
 -- AUTO_INCREMENT for table `instalasi`
 --
 ALTER TABLE `instalasi`
-  MODIFY `id_instalasi` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=3;
+  MODIFY `id_instalasi` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=4;
 
 --
 -- AUTO_INCREMENT for table `monitoring_nutrisi`
 --
 ALTER TABLE `monitoring_nutrisi`
-  MODIFY `id_monitoring` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=4;
+  MODIFY `id_monitoring` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=5;
 
 --
 -- AUTO_INCREMENT for table `panen`
 --
 ALTER TABLE `panen`
-  MODIFY `id_panen` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=3;
+  MODIFY `id_panen` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=5;
 
 --
 -- AUTO_INCREMENT for table `pelanggan`
@@ -614,7 +617,7 @@ ALTER TABLE `pelanggan`
 -- AUTO_INCREMENT for table `penjualan`
 --
 ALTER TABLE `penjualan`
-  MODIFY `id_penjualan` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=3;
+  MODIFY `id_penjualan` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=4;
 
 --
 -- AUTO_INCREMENT for table `sistem_hidroponik`
@@ -626,7 +629,7 @@ ALTER TABLE `sistem_hidroponik`
 -- AUTO_INCREMENT for table `tanaman`
 --
 ALTER TABLE `tanaman`
-  MODIFY `id_tanaman` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=3;
+  MODIFY `id_tanaman` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=4;
 
 --
 -- AUTO_INCREMENT for table `users`
@@ -707,12 +710,6 @@ ALTER TABLE `pemakaian_bahan`
 ALTER TABLE `penjualan`
   ADD CONSTRAINT `penjualan_ibfk_1` FOREIGN KEY (`id_pelanggan`) REFERENCES `pelanggan` (`id_pelanggan`),
   ADD CONSTRAINT `penjualan_ibfk_2` FOREIGN KEY (`id_user`) REFERENCES `users` (`id_user`);
-
---
--- Constraints for table `pelanggan`
---
-ALTER TABLE `pelanggan`
-  ADD CONSTRAINT `pelanggan_ibfk_1` FOREIGN KEY (`id_user`) REFERENCES `users` (`id_user`);
 
 --
 -- Constraints for table `petani`
