@@ -10,7 +10,7 @@ if (empty($_SESSION['csrf_token'])) {
 $error = '';
 $notice = '';
 if (isset($_GET['pesan']) && $_GET['pesan'] === 'berhasil_tambah') {
-    $notice = 'Catatan panen berhasil disimpan.';
+    $notice = 'Catatan panen dan harga jual berhasil disimpan.';
 } elseif (isset($_GET['pesan']) && $_GET['pesan'] === 'berhasil_hapus') {
     $notice = 'Catatan panen berhasil dihapus.';
 }
@@ -24,9 +24,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $tgl_panen = isset($_POST['tgl_panen']) ? trim((string) $_POST['tgl_panen']) : '';
         $berat_kg = isset($_POST['berat_kg']) ? (float) $_POST['berat_kg'] : 0;
         $grade = isset($_POST['grade']) ? trim((string) $_POST['grade']) : '';
+        $harga_per_kg = isset($_POST['harga_per_kg']) ? (float) $_POST['harga_per_kg'] : 0;
 
-        if ($id_batch < 1 || $berat_kg <= 0 || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $tgl_panen) || strlen($grade) > 20) {
-            $error = 'Lengkapi batch, tanggal, dan berat panen dengan data yang valid.';
+        if ($id_batch < 1 || $berat_kg <= 0 || $harga_per_kg <= 0 || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $tgl_panen) || strlen($grade) > 20) {
+            $error = 'Lengkapi batch, tanggal, berat panen, dan harga jual per kg dengan valid.';
         } else {
             try {
                 mysqli_begin_transaction($conn);
@@ -44,11 +45,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 mysqli_stmt_close($batch_statement);
 
-                $insert_statement = mysqli_prepare($conn, 'INSERT INTO panen (tgl_panen, berat_kg, grade, id_batch) VALUES (?, ?, NULLIF(?, \'\'), ?)');
+                $insert_statement = mysqli_prepare($conn, 'INSERT INTO panen (tgl_panen, berat_kg, grade, harga_per_kg, id_batch) VALUES (?, ?, NULLIF(?, \'\'), ?, ?)');
                 if (!$insert_statement) {
                     throw new RuntimeException(mysqli_error($conn));
                 }
-                mysqli_stmt_bind_param($insert_statement, 'sdsi', $tgl_panen, $berat_kg, $grade, $id_batch);
+                mysqli_stmt_bind_param($insert_statement, 'sdsdi', $tgl_panen, $berat_kg, $grade, $harga_per_kg, $id_batch);
                 if (!mysqli_stmt_execute($insert_statement)) {
                     throw new RuntimeException(mysqli_stmt_error($insert_statement));
                 }
@@ -106,7 +107,7 @@ $batches = mysqli_query(
 );
 $harvests = mysqli_query(
     $conn,
-    'SELECT p.id_panen, p.tgl_panen, p.berat_kg, p.grade, b.id_batch, t.nama_tanaman
+    'SELECT p.id_panen, p.tgl_panen, p.berat_kg, p.grade, p.harga_per_kg, b.id_batch, t.nama_tanaman
      FROM panen p
      JOIN batch_tanam b ON b.id_batch = p.id_batch
      JOIN tanaman t ON t.id_tanaman = b.id_tanaman
@@ -139,7 +140,7 @@ if (!$batches || !$harvests) {
     </header>
     <main class="page-content">
         <h1>Panen</h1>
-        <p>Catat hasil panen per batch untuk menjaga stok lot dan traceability penjualan.</p>
+        <p>Catat hasil panen beserta harga jual per kg untuk katalog pelanggan dan traceability penjualan.</p>
         <?php if ($error): ?><p class="form-message is-error" role="alert"><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8'); ?></p><?php endif; ?>
         <?php if ($notice): ?><p class="form-message is-success" role="status"><?= htmlspecialchars($notice, ENT_QUOTES, 'UTF-8'); ?></p><?php endif; ?>
 
@@ -157,6 +158,8 @@ if (!$batches || !$harvests) {
             <input type="date" name="tgl_panen" value="<?= date('Y-m-d'); ?>" required><br><br>
             <label>Berat panen (kg):</label><br>
             <input type="number" name="berat_kg" min="0.01" step="0.01" required><br><br>
+            <label>Harga jual per kg (Rp):</label><br>
+            <input type="number" name="harga_per_kg" min="100" step="100" required placeholder="Contoh: 18000"><br><br>
             <label>Grade (opsional):</label><br>
             <input type="text" name="grade" maxlength="20" placeholder="Contoh: Grade A"><br><br>
             <button type="submit" name="tambah_panen" value="1">Simpan panen</button>
@@ -165,10 +168,10 @@ if (!$batches || !$harvests) {
         <h3>Riwayat panen</h3>
         <div class="data-table-wrap">
             <table class="data-table data-table-compact">
-                <thead><tr><th>Lot</th><th>Tanggal</th><th>Tanaman</th><th>Batch</th><th>Berat</th><th>Grade</th><th>Aksi</th></tr></thead>
+                <thead><tr><th>Lot</th><th>Tanggal</th><th>Tanaman</th><th>Batch</th><th>Berat</th><th>Harga / kg</th><th>Grade</th><th>Aksi</th></tr></thead>
                 <tbody>
                     <?php if (mysqli_num_rows($harvests) === 0): ?>
-                        <tr><td colspan="7">Belum ada catatan panen.</td></tr>
+                        <tr><td colspan="8">Belum ada catatan panen.</td></tr>
                     <?php else: ?>
                         <?php while ($harvest = mysqli_fetch_assoc($harvests)): ?>
                             <tr>
@@ -177,6 +180,7 @@ if (!$batches || !$harvests) {
                                 <td><?= htmlspecialchars($harvest['nama_tanaman'], ENT_QUOTES, 'UTF-8'); ?></td>
                                 <td>#<?= (int) $harvest['id_batch']; ?></td>
                                 <td><?= number_format((float) $harvest['berat_kg'], 2, ',', '.'); ?> kg</td>
+                                <td>Rp <?= number_format((float) $harvest['harga_per_kg'], 0, ',', '.'); ?></td>
                                 <td><?= htmlspecialchars($harvest['grade'] ?: '—', ENT_QUOTES, 'UTF-8'); ?></td>
                                 <td>
                                     <form method="post" class="inline-action-form" onsubmit="return confirm('Hapus catatan panen ini?');">

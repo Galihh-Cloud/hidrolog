@@ -32,7 +32,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_pesanan'])) {
         $error = 'Data pengiriman melebihi batas panjang yang diizinkan.';
     } else {
         $query_update = 'UPDATE penjualan
-                         SET status_pesanan = ?, kurir_pengiriman = ?, nomor_resi = ?, catatan_pengiriman = ?
+                         SET status_pesanan = ?, kurir_pengiriman = ?, nomor_resi = ?, catatan_pengiriman = ?,
+                             id_user = COALESCE(id_user, ?)
                          WHERE id_penjualan = ?';
         $statement = mysqli_prepare($conn, $query_update);
 
@@ -42,7 +43,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_pesanan'])) {
             $kurir = $kurir === '' ? null : $kurir;
             $resi = $resi === '' ? null : $resi;
             $catatan = $catatan === '' ? null : $catatan;
-            mysqli_stmt_bind_param($statement, 'ssssi', $status, $kurir, $resi, $catatan, $id_penjualan);
+            $id_user_handler = (int) $_SESSION['id_user'];
+            mysqli_stmt_bind_param($statement, 'ssssii', $status, $kurir, $resi, $catatan, $id_user_handler, $id_penjualan);
 
             if (!mysqli_stmt_execute($statement)) {
                 $error = 'Gagal memperbarui pesanan: ' . htmlspecialchars(mysqli_stmt_error($statement), ENT_QUOTES, 'UTF-8');
@@ -62,7 +64,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_pesanan'])) {
                     }
                     mysqli_stmt_close($check);
                 }
-
             } else {
                 header('Location: pesanan.php?pesan=berhasil_update');
                 exit;
@@ -230,13 +231,13 @@ if (!$orders) {
 $customers = mysqli_query($conn, 'SELECT id_pelanggan, nama_pelanggan FROM pelanggan ORDER BY nama_pelanggan');
 $available_lots_result = mysqli_query(
     $conn,
-    'SELECT p.id_panen, p.tgl_panen, p.berat_kg, t.nama_tanaman,
+    'SELECT p.id_panen, p.tgl_panen, p.berat_kg, p.harga_per_kg, t.nama_tanaman,
             p.berat_kg - COALESCE(SUM(d.berat_kg), 0) AS sisa_kg
      FROM panen p
      JOIN batch_tanam b ON b.id_batch = p.id_batch
      JOIN tanaman t ON t.id_tanaman = b.id_tanaman
      LEFT JOIN detail_penjualan d ON d.id_panen = p.id_panen
-     GROUP BY p.id_panen, p.tgl_panen, p.berat_kg, t.nama_tanaman
+     GROUP BY p.id_panen, p.tgl_panen, p.berat_kg, p.harga_per_kg, t.nama_tanaman
      HAVING sisa_kg > 0
      ORDER BY p.tgl_panen, p.id_panen'
 );
@@ -318,7 +319,11 @@ while ($available_lot = mysqli_fetch_assoc($available_lots_result)) {
                         <select name="id_panen[]" required>
                             <option value="">Pilih lot</option>
                             <?php foreach ($available_lots as $lot): ?>
-                                <option value="<?= (int) $lot['id_panen']; ?>" data-remaining="<?= htmlspecialchars((string) $lot['sisa_kg'], ENT_QUOTES, 'UTF-8'); ?>">#<?= (int) $lot['id_panen']; ?> · <?= htmlspecialchars($lot['nama_tanaman'], ENT_QUOTES, 'UTF-8'); ?> · sisa <?= number_format((float) $lot['sisa_kg'], 2, ',', '.'); ?> kg</option>
+                                <option value="<?= (int) $lot['id_panen']; ?>"
+                                        data-remaining="<?= htmlspecialchars((string) $lot['sisa_kg'], ENT_QUOTES, 'UTF-8'); ?>"
+                                        data-price="<?= htmlspecialchars((string) $lot['harga_per_kg'], ENT_QUOTES, 'UTF-8'); ?>">
+                                    #<?= (int) $lot['id_panen']; ?> · <?= htmlspecialchars($lot['nama_tanaman'], ENT_QUOTES, 'UTF-8'); ?> · sisa <?= number_format((float) $lot['sisa_kg'], 2, ',', '.'); ?> kg<?= (float) $lot['harga_per_kg'] > 0 ? ' · Rp ' . number_format((float) $lot['harga_per_kg'], 0, ',', '.') . '/kg' : ''; ?>
+                                </option>
                             <?php endforeach; ?>
                         </select>
                     </label>
@@ -388,9 +393,14 @@ while ($available_lot = mysqli_fetch_assoc($available_lots_result)) {
         function prepareSaleLine(line) {
             const lotSelect = line.querySelector('select[name="id_panen[]"]');
             const weightInput = line.querySelector('input[name="berat_kg[]"]');
+            const priceInput = line.querySelector('input[name="harga_per_kg[]"]');
             lotSelect.addEventListener('change', function () {
                 const option = lotSelect.options[lotSelect.selectedIndex];
                 weightInput.max = option.dataset.remaining || '';
+                const defaultPrice = parseFloat(option.dataset.price || '0');
+                if (defaultPrice > 0) {
+                    priceInput.value = defaultPrice;
+                }
             });
             line.querySelector('.remove-sale-line').addEventListener('click', function () {
                 if (saleLines.children.length > 1) {
