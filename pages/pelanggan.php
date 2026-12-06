@@ -229,6 +229,7 @@ $notifications = array_slice($notifications, 0, 3, true);
                 <h1>Selamat datang, <?= htmlspecialchars($_SESSION['nama'], ENT_QUOTES, 'UTF-8'); ?></h1>
                 <p>Pantau pesanan, lihat hasil panen, dan kelola informasi akun Anda.</p>
             </div>
+            <img class="dashboard-intro-mascot" src="../assets/images/hydrolog-mascot.png" alt="" aria-hidden="true">
             <a class="dashboard-primary-action" href="#pesanan">Lihat Status Pesanan</a>
         </section>
 

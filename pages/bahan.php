@@ -1,6 +1,6 @@
 <?php
 require_once '../auth/role_guard.php';
-require_roles(['admin', 'petani'], '../auth/login.php', 'pelanggan.php');
+require_roles(['admin'], '../auth/login.php', 'dashboard.php');
 require '../config/koneksi.php';
 
 if (empty($_SESSION['csrf_token'])) {
@@ -181,9 +181,7 @@ if (!$items) {
             <a class="brand" href="dashboard.php"><span class="brand-mark" aria-hidden="true">♧</span><span class="brand-name">Hydro<span>log</span><small>MANAJEMEN &amp; TRACEABILITY</small></span></a>
             <div class="header-actions"><span class="user-chip"><?= htmlspecialchars($_SESSION['nama'], ENT_QUOTES, 'UTF-8'); ?> · <?= htmlspecialchars($_SESSION['role'], ENT_QUOTES, 'UTF-8'); ?></span><a class="logout-link" href="../auth/logout.php">Keluar</a></div>
         </div>
-        <nav class="app-nav" aria-label="Navigasi utama">
-            <a href="dashboard.php">Ringkasan</a><a href="batch.php">Batch Tanam</a><a href="panen.php">Panen</a><a href="monitoring.php">Monitoring Nutrisi</a><a href="bahan.php" aria-current="page">Inventaris Bahan</a><a href="pemakaian.php">Pemakaian Bahan</a><a href="hama.php">Hama &amp; Penyakit</a><a href="tanaman.php">Data Tanaman</a><a href="sistem.php">Sistem Hidroponik</a><a href="instalasi.php">Instalasi Kebun</a><a href="pelanggan_admin.php">Data Pelanggan</a><a href="pesanan.php">Pesanan</a>
-        </nav>
+        <?php render_app_navigation(basename($_SERVER['PHP_SELF'])); ?>
     </header>
     <main class="page-content">
         <h1>Inventaris bahan</h1>
@@ -205,13 +203,44 @@ if (!$items) {
             <label>Stok saat ini:</label><br><input type="number" name="stok" min="0" step="0.01" required value="<?= htmlspecialchars((string) ($edit['stok'] ?? '0'), ENT_QUOTES, 'UTF-8'); ?>"><br><br>
             <label>Harga per satuan:</label><br><input type="number" name="harga_satuan" min="0" step="0.01" required value="<?= htmlspecialchars((string) ($edit['harga_satuan'] ?? '0'), ENT_QUOTES, 'UTF-8'); ?>"><br><br>
             <fieldset class="subtype-fields">
-                <legend>Detail kategori (isi sesuai kategori)</legend>
-                <label>Varietas benih:</label><br><input type="text" name="varietas" maxlength="100" value="<?= htmlspecialchars($edit['varietas'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"><br><br>
-                <label>Daya kecambah (%):</label><br><input type="number" name="daya_kecambah" min="0" max="100" step="0.01" value="<?= htmlspecialchars((string) ($edit['daya_kecambah'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>"><br><br>
-                <label>Jenis larutan:</label><br><input type="text" name="jenis_larutan" maxlength="100" value="<?= htmlspecialchars($edit['jenis_larutan'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"><br><br>
-                <label>Konsentrasi (ppm):</label><br><input type="number" name="konsentrasi_ppm" min="0" step="1" value="<?= htmlspecialchars((string) ($edit['konsentrasi_ppm'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>"><br><br>
-                <label>Jenis media:</label><br><input type="text" name="jenis_media" maxlength="100" value="<?= htmlspecialchars($edit['jenis_media'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"><br><br>
-                <label>Ukuran media:</label><br><input type="text" name="ukuran" maxlength="50" value="<?= htmlspecialchars($edit['ukuran'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
+                <legend>Detail kategori</legend>
+                <p class="subtype-description" id="subtype-description" aria-live="polite">Pilih kategori bahan untuk menampilkan detail yang sesuai.</p>
+                <div class="subtype-group" data-category="Benih" hidden>
+                    <div class="subtype-field">
+                        <label for="varietas">Varietas benih</label>
+                        <input id="varietas" type="text" name="varietas" maxlength="100" placeholder="Contoh: Selada Grand Rapids" value="<?= htmlspecialchars($edit['varietas'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
+                    </div>
+                    <div class="subtype-field">
+                        <label for="daya_kecambah">Daya kecambah</label>
+                        <div class="subtype-input-unit">
+                            <input id="daya_kecambah" type="number" name="daya_kecambah" min="0" max="100" step="0.01" placeholder="Contoh: 92" value="<?= htmlspecialchars((string) ($edit['daya_kecambah'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
+                            <span>%</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="subtype-group" data-category="Nutrisi" hidden>
+                    <div class="subtype-field">
+                        <label for="jenis_larutan">Jenis larutan</label>
+                        <input id="jenis_larutan" type="text" name="jenis_larutan" maxlength="100" placeholder="Contoh: AB Mix Sayur Daun" value="<?= htmlspecialchars($edit['jenis_larutan'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
+                    </div>
+                    <div class="subtype-field">
+                        <label for="konsentrasi_ppm">Konsentrasi</label>
+                        <div class="subtype-input-unit">
+                            <input id="konsentrasi_ppm" type="number" name="konsentrasi_ppm" min="0" step="1" placeholder="Contoh: 1200" value="<?= htmlspecialchars((string) ($edit['konsentrasi_ppm'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
+                            <span>ppm</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="subtype-group" data-category="Media Tanam" hidden>
+                    <div class="subtype-field">
+                        <label for="jenis_media">Jenis media</label>
+                        <input id="jenis_media" type="text" name="jenis_media" maxlength="100" placeholder="Contoh: Rockwool" value="<?= htmlspecialchars($edit['jenis_media'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
+                    </div>
+                    <div class="subtype-field">
+                        <label for="ukuran">Ukuran media</label>
+                        <input id="ukuran" type="text" name="ukuran" maxlength="50" placeholder="Contoh: 100x15x7.5 cm" value="<?= htmlspecialchars($edit['ukuran'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
+                    </div>
+                </div>
             </fieldset>
             <button type="submit" name="simpan_bahan" value="1">Simpan bahan</button>
             <?php if ($edit): ?><a href="bahan.php">Batal</a><?php endif; ?>
@@ -254,5 +283,33 @@ if (!$items) {
             </table>
         </div>
     </main>
+    <script>
+        const categorySelect = document.querySelector('select[name="kategori"]');
+        const subtypeGroups = document.querySelectorAll('.subtype-group');
+        const subtypeDescription = document.getElementById('subtype-description');
+
+        function updateSubtypeFields() {
+            const category = categorySelect.value;
+            let hasDetails = false;
+
+            subtypeGroups.forEach((group) => {
+                const isSelected = group.dataset.category === category;
+                group.hidden = !isSelected;
+                hasDetails = hasDetails || isSelected;
+            });
+
+            subtypeDescription.classList.toggle('is-empty', Boolean(category) && !hasDetails);
+            if (!category) {
+                subtypeDescription.textContent = 'Pilih kategori bahan untuk menampilkan detail yang sesuai.';
+            } else if (hasDetails) {
+                subtypeDescription.textContent = `Lengkapi detail untuk kategori ${category}.`;
+            } else {
+                subtypeDescription.textContent = 'Kategori Lainnya tidak memerlukan detail tambahan.';
+            }
+        }
+
+        categorySelect.addEventListener('change', updateSubtypeFields);
+        updateSubtypeFields();
+    </script>
 </body>
 </html>

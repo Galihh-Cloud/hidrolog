@@ -669,6 +669,10 @@ a {
   margin-bottom: 30px;
 }
 
+.dashboard-overview-farmer .dashboard-panel:nth-child(3) {
+  grid-column: 1 / -1;
+}
+
 .dashboard-panel {
   min-width: 0;
   overflow: hidden;
@@ -1984,17 +1988,107 @@ body:not(.login-page) {
 }
 
 .subtype-fields {
-  margin: 12px 0;
-  padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  margin: 16px 0;
+  padding: 14px 16px 16px;
+  border: 1px solid #dfe9e4;
+  border-radius: 14px;
+  background: linear-gradient(145deg, #f8fbf9, #fff);
 }
 
 .subtype-fields legend {
-  padding: 0 6px;
+  padding: 0 9px;
   color: var(--green-900);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
+}
+
+.subtype-description {
+  margin: 2px 0 14px;
+  padding: 10px 12px;
+  border: 1px solid #e1ece6;
+  border-radius: 10px;
+  background: #f0f6f2;
+  color: #5b7066;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.subtype-description.is-empty {
+  border-color: #f0e2bd;
+  background: #fff9eb;
+  color: #796333;
+}
+
+.subtype-group {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.subtype-group[hidden] {
+  display: none;
+}
+
+.subtype-field {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #e4ece7;
+  border-radius: 11px;
+  background: #fff;
+}
+
+.subtype-field > label {
+  display: block;
+  margin: 0 0 7px;
+  color: #36584b;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.subtype-field input {
+  display: block;
+  width: 100%;
+  min-height: 41px;
+  padding: 9px 11px;
+  border: 1px solid #dce7e1;
+  border-radius: 8px;
+  background: #f8faf9;
+  color: var(--ink);
+}
+
+.subtype-field input:focus {
+  border-color: #75a592;
+  box-shadow: 0 0 0 3px rgb(32 87 68 / 10%);
+  outline: none;
+}
+
+.subtype-input-unit {
+  display: flex;
+  min-width: 0;
+}
+
+.subtype-input-unit input {
+  border-radius: 8px 0 0 8px;
+}
+
+.subtype-input-unit > span {
+  display: grid;
+  min-width: 48px;
+  place-items: center;
+  padding: 0 10px;
+  border: 1px solid #dce7e1;
+  border-left: 0;
+  border-radius: 0 8px 8px 0;
+  background: #edf4f0;
+  color: #526b5f;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+@media (max-width: 640px) {
+  .subtype-group {
+    grid-template-columns: 1fr;
+  }
 }
 
 .sale-lines {
@@ -2088,6 +2182,14 @@ body:not(.login-page) {
     font-size: 9px;
     font-weight: 800;
     letter-spacing: 0.9px;
+  }
+
+  .app-nav[data-role="admin"]::before {
+    content: "MENU ADMIN";
+  }
+
+  .app-nav[data-role="petani"]::before {
+    content: "MENU PETANI";
   }
 
   .app-nav a::before {
@@ -2450,6 +2552,18 @@ body:not(.login-page) {
   .page-content:not(.dashboard-content):not(.customer-content) > h1 + p {
     padding: 0 18px 18px;
   }
+}
+
+.page-content:not(.dashboard-content):not(.customer-content) > h1,
+.page-content:not(.dashboard-content):not(.customer-content) > h1 + p {
+  background:
+    linear-gradient(
+      90deg,
+      rgb(5 32 25 / 70%),
+      rgb(5 42 31 / 55%) 52%,
+      rgb(5 42 31 / 35%)
+    ),
+    url("../images/inner-pages-banner.jpeg") center 52% / cover no-repeat;
 }
 
 .login-page {
@@ -2916,6 +3030,12 @@ body:not(.login-page) {
 
 .dashboard-intro .dashboard-primary-action {
   z-index: 2;
+}
+
+.customer-intro {
+  background:
+    linear-gradient(90deg, rgb(6 39 29 / 25%), rgb(6 39 29 / 8%)),
+    url("../images/dashboard-welcome-banner.jpeg") center / cover no-repeat;
 }
 
 @media (max-width: 1100px) {
