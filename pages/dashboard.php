@@ -5,7 +5,18 @@ require_roles(['admin', 'petani'], '../auth/login.php', 'pelanggan.php');
 require '../config/koneksi.php';
 
 $is_admin = $_SESSION['role'] === 'admin';
-$active_batches = mysqli_query($conn, "SELECT COUNT(*) AS total FROM batch_tanam WHERE status IN ('Semai', 'Tumbuh')");
+$id_user_login = (int) $_SESSION['id_user'];
+
+if ($is_admin) {
+    $active_batches = mysqli_query($conn, "SELECT COUNT(*) AS total FROM batch_tanam WHERE status IN ('Semai', 'Tumbuh')");
+} else {
+    $active_batches = mysqli_query(
+        $conn,
+        "SELECT COUNT(*) AS total FROM batch_tanam
+         JOIN instalasi ON batch_tanam.id_instalasi = instalasi.id_instalasi
+         WHERE batch_tanam.status IN ('Semai', 'Tumbuh') AND instalasi.id_user = $id_user_login"
+    );
+}
 if (!$active_batches) {
     die("Gagal memuat ringkasan dashboard: " . htmlspecialchars(mysqli_error($conn), ENT_QUOTES, 'UTF-8'));
 }
@@ -43,8 +54,15 @@ if ($is_admin) {
     $stats['inventory_items'] = mysqli_fetch_assoc($inventory_count)['total'];
 } else {
     $plant_count = mysqli_query($conn, 'SELECT COUNT(*) AS total FROM tanaman');
-    $installation_count = mysqli_query($conn, 'SELECT COUNT(*) AS total FROM instalasi');
-    $harvest_weight = mysqli_query($conn, 'SELECT COALESCE(SUM(berat_kg), 0) AS total FROM panen');
+    $installation_count = mysqli_query($conn, "SELECT COUNT(*) AS total FROM instalasi WHERE id_user = $id_user_login");
+    $harvest_weight = mysqli_query(
+        $conn,
+        "SELECT COALESCE(SUM(panen.berat_kg), 0) AS total
+         FROM panen
+         JOIN batch_tanam ON panen.id_batch = batch_tanam.id_batch
+         JOIN instalasi ON batch_tanam.id_instalasi = instalasi.id_instalasi
+         WHERE instalasi.id_user = $id_user_login"
+    );
     $recent_batches = mysqli_query(
         $conn,
         "SELECT batch_tanam.id_batch, batch_tanam.estimasi_panen, batch_tanam.status,
@@ -52,6 +70,7 @@ if ($is_admin) {
          FROM batch_tanam
          JOIN tanaman ON batch_tanam.id_tanaman = tanaman.id_tanaman
          JOIN instalasi ON batch_tanam.id_instalasi = instalasi.id_instalasi
+         WHERE instalasi.id_user = $id_user_login
          ORDER BY batch_tanam.id_batch DESC
          LIMIT 5"
     );
@@ -62,6 +81,8 @@ if ($is_admin) {
          FROM monitoring_nutrisi
          JOIN batch_tanam ON monitoring_nutrisi.id_batch = batch_tanam.id_batch
          JOIN tanaman ON batch_tanam.id_tanaman = tanaman.id_tanaman
+         JOIN instalasi ON batch_tanam.id_instalasi = instalasi.id_instalasi
+         WHERE instalasi.id_user = $id_user_login
          ORDER BY monitoring_nutrisi.tanggal DESC
          LIMIT 4"
     );
@@ -72,6 +93,8 @@ if ($is_admin) {
          FROM panen
          JOIN batch_tanam ON panen.id_batch = batch_tanam.id_batch
          JOIN tanaman ON batch_tanam.id_tanaman = tanaman.id_tanaman
+         JOIN instalasi ON batch_tanam.id_instalasi = instalasi.id_instalasi
+         WHERE instalasi.id_user = $id_user_login
          ORDER BY panen.tgl_panen DESC, panen.id_panen DESC
          LIMIT 5"
     );
@@ -153,17 +176,17 @@ if ($is_admin) {
                 <article class="dashboard-stat">
                     <span class="dashboard-stat-label">Jenis Tanaman</span>
                     <strong><?= number_format((int) $stats['plants']); ?></strong>
-                    <span class="dashboard-stat-note">Terdaftar di kebun</span>
+                    <span class="dashboard-stat-note">Terdaftar di katalog master</span>
                 </article>
                 <article class="dashboard-stat">
                     <span class="dashboard-stat-label">Unit Instalasi</span>
                     <strong><?= number_format((int) $stats['installations']); ?></strong>
-                    <span class="dashboard-stat-note">Siap untuk siklus tanam</span>
+                    <span class="dashboard-stat-note">Milik kebun Anda</span>
                 </article>
                 <article class="dashboard-stat">
                     <span class="dashboard-stat-label">Total Hasil Panen</span>
                     <strong><?= number_format((float) $stats['harvest_weight'], 2, ',', '.'); ?></strong>
-                    <span class="dashboard-stat-note">kg tercatat dari seluruh batch</span>
+                    <span class="dashboard-stat-note">kg tercatat dari batch Anda</span>
                 </article>
             <?php endif; ?>
         </section>

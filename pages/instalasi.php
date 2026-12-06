@@ -3,15 +3,18 @@ require_once '../auth/role_guard.php';
 require_roles(['admin', 'petani'], '../auth/login.php', 'pelanggan.php');
 require '../config/koneksi.php';
 
-//proses tambah data (create)
+$id_user_login = (int) $_SESSION['id_user'];
+$is_admin = $_SESSION['role'] === 'admin';
+
+// proses tambah data (create)
 if (isset($_POST['tambah'])) {
     $nama_instalasi   = mysqli_real_escape_string($conn, $_POST['nama_instalasi']);
     $lokasi           = mysqli_real_escape_string($conn, $_POST['lokasi']);
     $kapasitas_lubang = (int) $_POST['kapasitas_lubang'];
     $id_sistem        = (int) $_POST['id_sistem'];
 
-    $query_tambah = "INSERT INTO instalasi (nama_instalasi, lokasi, kapasitas_lubang, id_sistem) 
-                     VALUES ('$nama_instalasi', '$lokasi', '$kapasitas_lubang', '$id_sistem')";
+    $query_tambah = "INSERT INTO instalasi (nama_instalasi, lokasi, kapasitas_lubang, id_sistem, id_user) 
+                     VALUES ('$nama_instalasi', '$lokasi', '$kapasitas_lubang', '$id_sistem', '$id_user_login')";
 
     if (mysqli_query($conn, $query_tambah)) {
         header("Location: instalasi.php?pesan=berhasil_tambah");
@@ -21,7 +24,7 @@ if (isset($_POST['tambah'])) {
     }
 }
 
-//proses ubah data (update)
+// proses ubah data (update)
 if (isset($_POST['update'])) {
     $id_instalasi     = (int) $_POST['id_instalasi'];
     $nama_instalasi   = mysqli_real_escape_string($conn, $_POST['nama_instalasi']);
@@ -29,12 +32,13 @@ if (isset($_POST['update'])) {
     $kapasitas_lubang = (int) $_POST['kapasitas_lubang'];
     $id_sistem        = (int) $_POST['id_sistem'];
 
+    $where_owner = $is_admin ? "" : " AND (id_user = '$id_user_login' OR id_user IS NULL)";
     $query_update = "UPDATE instalasi SET 
                         nama_instalasi = '$nama_instalasi',
                         lokasi = '$lokasi',
                         kapasitas_lubang = '$kapasitas_lubang',
                         id_sistem = '$id_sistem'
-                     WHERE id_instalasi = '$id_instalasi'";
+                     WHERE id_instalasi = '$id_instalasi' $where_owner";
 
     if (mysqli_query($conn, $query_update)) {
         header("Location: instalasi.php?pesan=berhasil_update");
@@ -44,10 +48,11 @@ if (isset($_POST['update'])) {
     }
 }
 
-//proses hapus data (delete)
+// proses hapus data (delete)
 if (isset($_GET['hapus'])) {
     $id_hapus = (int) $_GET['hapus'];
-    $query_hapus = "DELETE FROM instalasi WHERE id_instalasi = '$id_hapus'";
+    $where_owner = $is_admin ? "" : " AND (id_user = '$id_user_login' OR id_user IS NULL)";
+    $query_hapus = "DELETE FROM instalasi WHERE id_instalasi = '$id_hapus' $where_owner";
 
     if (mysqli_query($conn, $query_hapus)) {
         header("Location: instalasi.php?pesan=berhasil_hapus");
@@ -57,7 +62,7 @@ if (isset($_GET['hapus'])) {
     }
 }
 
-//ambil data untuk di edit
+// ambil data untuk di edit
 $data_edit = null;
 if (isset($_GET['edit'])) {
     $id_edit = (int) $_GET['edit'];
@@ -65,11 +70,14 @@ if (isset($_GET['edit'])) {
     $data_edit = mysqli_fetch_assoc($res_edit);
 }
 
-//ambil data dropdowm sistem hidroponik & tabel instalasi (join)
+// ambil data dropdown sistem hidroponik & tabel instalasi (join)
 $result_sistem = mysqli_query($conn, "SELECT * FROM sistem_hidroponik ORDER BY nama_sistem ASC");
-$result_instalasi = mysqli_query($conn, "SELECT instalasi.*, sistem_hidroponik.nama_sistem 
+$filter_instalasi = $is_admin ? "" : "WHERE instalasi.id_user = '$id_user_login' OR instalasi.id_user IS NULL";
+$result_instalasi = mysqli_query($conn, "SELECT instalasi.*, sistem_hidroponik.nama_sistem, users.nama AS nama_pemilik, users.nama_kebun 
                                          FROM instalasi 
                                          JOIN sistem_hidroponik ON instalasi.id_sistem = sistem_hidroponik.id_sistem 
+                                         LEFT JOIN users ON instalasi.id_user = users.id_user
+                                         $filter_instalasi
                                          ORDER BY instalasi.id_instalasi ASC");
 ?>
 
@@ -110,7 +118,7 @@ $result_instalasi = mysqli_query($conn, "SELECT instalasi.*, sistem_hidroponik.n
     <?php endif; ?>
 
     <?php if (isset($error)): ?>
-        <p style="color: red;"><?= $error; ?></p>
+        <p style="color: red;"><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8'); ?></p>
     <?php endif; ?>
 
     <!-- FORM TAMBAH / EDIT INSTALASI -->
@@ -121,13 +129,13 @@ $result_instalasi = mysqli_query($conn, "SELECT instalasi.*, sistem_hidroponik.n
         <?php endif; ?>
 
         <label>Nama Instalasi (contoh: GH-A Rak 2):</label><br>
-        <input type="text" name="nama_instalasi" required value="<?= $data_edit ? $data_edit['nama_instalasi'] : ''; ?>"><br><br>
+        <input type="text" name="nama_instalasi" required value="<?= $data_edit ? htmlspecialchars($data_edit['nama_instalasi'], ENT_QUOTES, 'UTF-8') : ''; ?>"><br><br>
 
         <label>Lokasi:</label><br>
-        <input type="text" name="lokasi" required value="<?= $data_edit ? $data_edit['lokasi'] : ''; ?>"><br><br>
+        <input type="text" name="lokasi" required value="<?= $data_edit ? htmlspecialchars($data_edit['lokasi'], ENT_QUOTES, 'UTF-8') : ''; ?>"><br><br>
 
         <label>Kapasitas Lubang Tanam:</label><br>
-        <input type="number" name="kapasitas_lubang" required value="<?= $data_edit ? $data_edit['kapasitas_lubang'] : ''; ?>"><br><br>
+        <input type="number" name="kapasitas_lubang" required value="<?= $data_edit ? (int) $data_edit['kapasitas_lubang'] : ''; ?>"><br><br>
 
         <label>Sistem Hidroponik:</label><br>
         <select name="id_sistem" required>
@@ -157,6 +165,7 @@ $result_instalasi = mysqli_query($conn, "SELECT instalasi.*, sistem_hidroponik.n
             <tr>
                 <th>No</th>
                 <th>Nama Instalasi</th>
+                <th>Kebun / Pemilik</th>
                 <th>Lokasi</th>
                 <th>Kapasitas Lubang</th>
                 <th>Sistem Hidroponik</th>
@@ -168,8 +177,9 @@ $result_instalasi = mysqli_query($conn, "SELECT instalasi.*, sistem_hidroponik.n
             <tr>
                 <td><?= $no++; ?></td>
                 <td><?= htmlspecialchars($row['nama_instalasi']); ?></td>
+                <td><?= htmlspecialchars($row['nama_kebun'] ?: ($row['nama_pemilik'] ?: 'Kebun Utama')); ?></td>
                 <td><?= htmlspecialchars($row['lokasi']); ?></td>
-                <td><?= $row['kapasitas_lubang']; ?> lubang</td>
+                <td><?= (int) $row['kapasitas_lubang']; ?> lubang</td>
                 <td><?= htmlspecialchars($row['nama_sistem']); ?></td>
                 <td>
                     <a href="instalasi.php?edit=<?= $row['id_instalasi']; ?>">Edit</a>

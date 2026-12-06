@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: localhost:3306
--- Generation Time: Dec 06, 2026 at 12:19 PM
+-- Generation Time: Dec 06, 2026 at 03:25 PM
 -- Server version: 8.0.30
 -- PHP Version: 8.5.12
 
@@ -164,6 +164,7 @@ CREATE TABLE `instalasi` (
   `nama_instalasi` varchar(100) NOT NULL,
   `lokasi` varchar(150) DEFAULT NULL,
   `kapasitas_lubang` int DEFAULT NULL,
+  `id_user` int DEFAULT NULL,
   `id_sistem` int NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -171,9 +172,9 @@ CREATE TABLE `instalasi` (
 -- Dumping data for table `instalasi`
 --
 
-INSERT INTO `instalasi` (`id_instalasi`, `nama_instalasi`, `lokasi`, `kapasitas_lubang`, `id_sistem`) VALUES
-(1, 'GH-A Rak 1', 'Greenhouse Utama', 200, 1),
-(2, 'GH-B Bak 1', 'Greenhouse Samping', 150, 2);
+INSERT INTO `instalasi` (`id_instalasi`, `nama_instalasi`, `lokasi`, `kapasitas_lubang`, `id_user`, `id_sistem`) VALUES
+(1, 'GH-A Rak 1', 'Greenhouse Utama', 200, NULL, 1),
+(2, 'GH-B Bak 1', 'Greenhouse Samping', 150, NULL, 2);
 
 -- --------------------------------------------------------
 
@@ -284,7 +285,8 @@ CREATE TABLE `pelanggan` (
 
 INSERT INTO `pelanggan` (`id_pelanggan`, `nama_pelanggan`, `kontak`, `alamat`, `jenis`, `id_user`) VALUES
 (1, 'Resto Sehat Bandung', '081234567890', 'Jl. Setiabudi No. 45, Bandung', 'Restoran', 3),
-(2, 'Pasar Modern Setiabudi', '081987654321', 'Jl. Dr. Setiabudi No. 120, Bandung', 'Pasar', NULL);
+(2, 'Pasar Modern Setiabudi', '081987654321', 'Jl. Dr. Setiabudi No. 120, Bandung', 'Pasar', NULL),
+(3, 'Amelia Ananda Tirtaputri', NULL, NULL, NULL, 4);
 
 -- --------------------------------------------------------
 
@@ -432,17 +434,23 @@ CREATE TABLE `users` (
   `nama` varchar(100) NOT NULL,
   `username` varchar(50) NOT NULL,
   `password` varchar(255) NOT NULL,
-  `role` varchar(20) NOT NULL
+  `role` varchar(20) NOT NULL,
+  `nama_kebun` varchar(150) DEFAULT NULL,
+  `kontak` varchar(50) DEFAULT NULL,
+  `alamat_kebun` text,
+  `status_akun` enum('pribadi','pending_mitra','mitra_aktif') NOT NULL DEFAULT 'pribadi'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 --
 -- Dumping data for table `users`
 --
 
-INSERT INTO `users` (`id_user`, `nama`, `username`, `password`, `role`) VALUES
-(1, 'Admin HydroLog', 'admin', 'admin123', 'admin'),
-(2, 'Petani Budi', 'petani', 'petani123', 'petani'),
-(3, 'Resto Sehat Bandung', 'pelanggan', 'pelanggan123', 'pelanggan');
+INSERT INTO `users` (`id_user`, `nama`, `username`, `password`, `role`, `nama_kebun`, `kontak`, `alamat_kebun`, `status_akun`) VALUES
+(1, 'Admin HydroLog', 'admin', 'admin123', 'admin', NULL, NULL, NULL, 'pribadi'),
+(2, 'Petani Budi', 'petani', 'petani123', 'petani', NULL, NULL, NULL, 'mitra_aktif'),
+(3, 'Resto Sehat Bandung', 'pelanggan', 'pelanggan123', 'pelanggan', NULL, NULL, NULL, 'pribadi'),
+(4, 'Amelia Ananda Tirtaputri', 'ameliaatirta_', '$2y$12$8Gs0VgRRCcaElwStqroi2.0iCWLwzjUhJNDD.WfLBdY.5q5GXaajK', 'pelanggan', NULL, NULL, NULL, 'pribadi'),
+(5, 'Salma Nabila', 'salmahidroponik', '$2y$12$Xcs.Kev5Mb62XhPayrt6led4QIo1q7u7CxbtQNRtLlRAifV60aKZC', 'petani', NULL, NULL, NULL, 'pribadi');
 
 --
 -- Indexes for dumped tables
@@ -492,7 +500,8 @@ ALTER TABLE `hama_penyakit`
 --
 ALTER TABLE `instalasi`
   ADD PRIMARY KEY (`id_instalasi`),
-  ADD KEY `id_sistem` (`id_sistem`);
+  ADD KEY `id_sistem` (`id_sistem`),
+  ADD KEY `fk_instalasi_petani` (`id_user`);
 
 --
 -- Indexes for table `media_tanam`
@@ -617,7 +626,7 @@ ALTER TABLE `panen`
 -- AUTO_INCREMENT for table `pelanggan`
 --
 ALTER TABLE `pelanggan`
-  MODIFY `id_pelanggan` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=3;
+  MODIFY `id_pelanggan` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=4;
 
 --
 -- AUTO_INCREMENT for table `penjualan`
@@ -641,7 +650,7 @@ ALTER TABLE `tanaman`
 -- AUTO_INCREMENT for table `users`
 --
 ALTER TABLE `users`
-  MODIFY `id_user` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=4;
+  MODIFY `id_user` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=6;
 
 --
 -- Constraints for dumped tables
@@ -677,6 +686,7 @@ ALTER TABLE `detail_penjualan`
 -- Constraints for table `instalasi`
 --
 ALTER TABLE `instalasi`
+  ADD CONSTRAINT `fk_instalasi_petani` FOREIGN KEY (`id_user`) REFERENCES `users` (`id_user`) ON DELETE SET NULL,
   ADD CONSTRAINT `instalasi_ibfk_1` FOREIGN KEY (`id_sistem`) REFERENCES `sistem_hidroponik` (`id_sistem`);
 
 --

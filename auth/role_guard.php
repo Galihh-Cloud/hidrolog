@@ -22,12 +22,14 @@ function render_app_navigation(string $current_page): void
         'admin' => [
             'dashboard.php' => 'Ringkasan',
             'pelanggan_admin.php' => 'Data Pelanggan',
+            'petani_admin.php' => 'Data Petani',
             'pesanan.php' => 'Pesanan',
             'bahan.php' => 'Inventaris Bahan',
             'pemakaian.php' => 'Pemakaian Bahan',
         ],
         'petani' => [
             'dashboard.php' => 'Ringkasan',
+            'profil_petani.php' => 'Profil Petani',
             'batch.php' => 'Batch Tanam',
             'panen.php' => 'Panen',
             'monitoring.php' => 'Monitoring Nutrisi',

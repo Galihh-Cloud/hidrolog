@@ -241,36 +241,41 @@ while ($row = mysqli_fetch_assoc($result)) {
     $orders[$id_penjualan]['total'] += $subtotal;
     $orders[$id_penjualan]['berat'] += (float) $row['berat_kg'];
     $row['subtotal'] = $subtotal;
-    $orders[$id_penjualan]['items'][] = $row;
+    $orders[$id_penjualan]['items'][] =$row;
 }
 mysqli_stmt_close($statement);
 
 $item_count = 0;
-foreach ($orders as $order) {
+foreach ($orders as$order) {
     $item_count += count($order['items']);
 }
 
 $catalog_query = "SELECT panen.id_panen, panen.tgl_panen, panen.grade, panen.berat_kg, panen.harga_per_kg,
-                         tanaman.nama_tanaman, tanaman.gambar, COALESCE(sold.berat_terjual, 0) AS berat_terjual,
+                         tanaman.nama_tanaman, tanaman.gambar,
+                         users.nama_kebun, users.nama AS nama_petani,
+                         COALESCE(sold.berat_terjual, 0) AS berat_terjual,
                          GREATEST(panen.berat_kg - COALESCE(sold.berat_terjual, 0), 0) AS stok_tersedia
                   FROM panen
                   JOIN batch_tanam ON batch_tanam.id_batch = panen.id_batch
                   JOIN tanaman ON tanaman.id_tanaman = batch_tanam.id_tanaman
+                  JOIN instalasi ON instalasi.id_instalasi = batch_tanam.id_instalasi
+                  LEFT JOIN users ON users.id_user = instalasi.id_user
                   LEFT JOIN (
                       SELECT id_panen, SUM(berat_kg) AS berat_terjual
                       FROM detail_penjualan
                       GROUP BY id_panen
                   ) AS sold ON sold.id_panen = panen.id_panen
+                  WHERE instalasi.id_user IS NULL OR users.status_akun = 'mitra_aktif'
                   ORDER BY stok_tersedia DESC, panen.tgl_panen DESC, panen.id_panen DESC";
-$catalog = mysqli_query($conn, $catalog_query);
+$catalog = mysqli_query($conn,$catalog_query);
 
 if (!$catalog) {
     die('Gagal memuat katalog produk: ' . htmlspecialchars(mysqli_error($conn), ENT_QUOTES, 'UTF-8'));
 }
 
 $notifications = $orders;
-uasort($notifications, function ($first, $second) {
-    return strcmp($second['diperbarui_pada'], $first['diperbarui_pada']);
+uasort($notifications, function ($first,$second) {
+    return strcmp($second['diperbarui_pada'],$first['diperbarui_pada']);
 });
 $notifications = array_slice($notifications, 0, 3, true);
 ?>
@@ -342,15 +347,13 @@ $notifications = array_slice($notifications, 0, 3, true);
             <?php if (mysqli_num_rows($catalog) === 0): ?>
                 <article class="dashboard-panel customer-empty">
                     <h3>Belum ada produk panen</h3>
-                    <p>Produk akan muncul di katalog setelah hasil panen dicatat.</p>
+                    <p>Produk akan muncul di katalog setelah hasil panen dicatat oleh mitra kebun aktif.</p>
                 </article>
             <?php else: ?>
                 <div class="customer-product-grid">
                     <?php while ($product = mysqli_fetch_assoc($catalog)): ?>
                         <?php
-                        $available = (float) $product['stok_tersedia'];
-                        $price = (float) $product['harga_per_kg'];
-                        $can_order = ($available > 0 && $price > 0);
+                        $available = (float) $product['stok_tersedia'];$price = (float) $product['harga_per_kg'];$can_order = ($available > 0 &&$price > 0);
                         ?>
                         <article class="dashboard-panel customer-product">
                             <div class="customer-product-media">
@@ -367,6 +370,7 @@ $notifications = array_slice($notifications, 0, 3, true);
                                 <span class="customer-product-lot">Lot #<?= (int) $product['id_panen']; ?></span>
                             </div>
                             <h3><?= htmlspecialchars($product['nama_tanaman'], ENT_QUOTES, 'UTF-8'); ?></h3>
+                            <p style="font-weight:600; color:#1f6f43; margin-bottom:4px;">🌱 <?= htmlspecialchars($product['nama_kebun'] ?: ($product['nama_petani'] ?: 'Kebun Utama HydroLog'), ENT_QUOTES, 'UTF-8'); ?></p>
                             <p><?= htmlspecialchars($product['grade'] ?: 'Grade standar', ENT_QUOTES, 'UTF-8'); ?> · Panen <?= date('d/m/Y', strtotime($product['tgl_panen'])); ?></p>
                             <dl class="customer-product-details">
                                 <div><dt>Stok tersedia</dt><dd><?= number_format($available, 2, ',', '.'); ?> kg</dd></div>
@@ -416,7 +420,7 @@ $notifications = array_slice($notifications, 0, 3, true);
                 </article>
             <?php else: ?>
                 <div class="customer-order-list">
-                    <?php foreach ($orders as $id_penjualan => $order): ?>
+                    <?php foreach ($orders as $id_penjualan =>$order): ?>
                         <?php $status_class = $status_labels[$order['status']] ?? 'is-processing'; ?>
                         <article class="dashboard-panel customer-order">
                             <div class="dashboard-panel-heading customer-order-heading">
@@ -453,7 +457,7 @@ $notifications = array_slice($notifications, 0, 3, true);
                 </article>
             <?php else: ?>
                 <div class="customer-order-list">
-                    <?php foreach ($orders as $id_penjualan => $order): ?>
+                    <?php foreach ($orders as $id_penjualan =>$order): ?>
                         <article class="dashboard-panel customer-order">
                             <div class="dashboard-panel-heading customer-order-heading">
                                 <div>
@@ -477,7 +481,7 @@ $notifications = array_slice($notifications, 0, 3, true);
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        <?php foreach ($order['items'] as $item): ?>
+                                        <?php foreach ($order['items'] as$item): ?>
                                             <tr>
                                                 <td><strong><?= htmlspecialchars($item['nama_tanaman'], ENT_QUOTES, 'UTF-8'); ?></strong></td>
                                                 <td>#<?= (int) $item['id_batch']; ?></td>
