@@ -82,6 +82,7 @@ $stats = [
                 <h1>Selamat datang, <?= htmlspecialchars($_SESSION['nama'], ENT_QUOTES, 'UTF-8'); ?></h1>
                 <p>Pantau siklus tanam, kondisi nutrisi, dan kapasitas kebun Anda.</p>
             </div>
+            <img class="dashboard-intro-mascot" src="../assets/images/hydrolog-mascot.png" alt="" aria-hidden="true">
             <a class="dashboard-primary-action" href="batch.php">＋ Mulai Batch Tanam</a>
         </section>
 
