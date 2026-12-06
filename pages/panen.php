@@ -1,0 +1,196 @@
+<?php
+require_once '../auth/role_guard.php';
+require_roles(['admin', 'petani'], '../auth/login.php', 'pelanggan.php');
+require '../config/koneksi.php';
+
+if (empty($_SESSION['csrf_token'])) {
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+}
+
+$error = '';
+$notice = '';
+if (isset($_GET['pesan']) && $_GET['pesan'] === 'berhasil_tambah') {
+    $notice = 'Catatan panen berhasil disimpan.';
+} elseif (isset($_GET['pesan']) && $_GET['pesan'] === 'berhasil_hapus') {
+    $notice = 'Catatan panen berhasil dihapus.';
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $token = isset($_POST['csrf_token']) ? (string) $_POST['csrf_token'] : '';
+    if (!hash_equals($_SESSION['csrf_token'], $token)) {
+        $error = 'Sesi formulir tidak valid. Muat ulang halaman lalu coba kembali.';
+    } elseif (isset($_POST['tambah_panen'])) {
+        $id_batch = isset($_POST['id_batch']) ? (int) $_POST['id_batch'] : 0;
+        $tgl_panen = isset($_POST['tgl_panen']) ? trim((string) $_POST['tgl_panen']) : '';
+        $berat_kg = isset($_POST['berat_kg']) ? (float) $_POST['berat_kg'] : 0;
+        $grade = isset($_POST['grade']) ? trim((string) $_POST['grade']) : '';
+
+        if ($id_batch < 1 || $berat_kg <= 0 || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $tgl_panen) || strlen($grade) > 20) {
+            $error = 'Lengkapi batch, tanggal, dan berat panen dengan data yang valid.';
+        } else {
+            try {
+                mysqli_begin_transaction($conn);
+                $batch_statement = mysqli_prepare($conn, "SELECT id_batch FROM batch_tanam WHERE id_batch = ? AND status <> 'Selesai' FOR UPDATE");
+                if (!$batch_statement) {
+                    throw new RuntimeException(mysqli_error($conn));
+                }
+                mysqli_stmt_bind_param($batch_statement, 'i', $id_batch);
+                if (!mysqli_stmt_execute($batch_statement)) {
+                    throw new RuntimeException(mysqli_stmt_error($batch_statement));
+                }
+                mysqli_stmt_store_result($batch_statement);
+                if (mysqli_stmt_num_rows($batch_statement) !== 1) {
+                    throw new DomainException('Batch tidak ditemukan atau sudah ditutup.');
+                }
+                mysqli_stmt_close($batch_statement);
+
+                $insert_statement = mysqli_prepare($conn, 'INSERT INTO panen (tgl_panen, berat_kg, grade, id_batch) VALUES (?, ?, NULLIF(?, \'\'), ?)');
+                if (!$insert_statement) {
+                    throw new RuntimeException(mysqli_error($conn));
+                }
+                mysqli_stmt_bind_param($insert_statement, 'sdsi', $tgl_panen, $berat_kg, $grade, $id_batch);
+                if (!mysqli_stmt_execute($insert_statement)) {
+                    throw new RuntimeException(mysqli_stmt_error($insert_statement));
+                }
+                mysqli_stmt_close($insert_statement);
+
+                mysqli_commit($conn);
+                header('Location: panen.php?pesan=berhasil_tambah');
+                exit;
+            } catch (DomainException $exception) {
+                mysqli_rollback($conn);
+                $error = $exception->getMessage();
+            } catch (Throwable $exception) {
+                mysqli_rollback($conn);
+                error_log('Gagal mencatat panen: ' . $exception->getMessage());
+                $error = 'Panen belum berhasil disimpan. Periksa kembali data dan coba lagi.';
+            }
+        }
+    } elseif (isset($_POST['hapus_panen'])) {
+        $id_panen = isset($_POST['id_panen']) ? (int) $_POST['id_panen'] : 0;
+        if ($id_panen < 1) {
+            $error = 'Catatan panen tidak valid.';
+        } else {
+            try {
+                $delete_statement = mysqli_prepare($conn, 'DELETE FROM panen WHERE id_panen = ?');
+                if (!$delete_statement) {
+                    throw new RuntimeException(mysqli_error($conn));
+                }
+                mysqli_stmt_bind_param($delete_statement, 'i', $id_panen);
+                if (!mysqli_stmt_execute($delete_statement)) {
+                    throw new RuntimeException(mysqli_stmt_error($delete_statement));
+                } elseif (mysqli_stmt_affected_rows($delete_statement) === 0) {
+                    throw new DomainException('Catatan panen tidak ditemukan.');
+                }
+                mysqli_stmt_close($delete_statement);
+                header('Location: panen.php?pesan=berhasil_hapus');
+                exit;
+            } catch (DomainException $exception) {
+                $error = $exception->getMessage();
+            } catch (Throwable $exception) {
+                error_log('Gagal menghapus panen: ' . $exception->getMessage());
+                $error = 'Panen tidak dapat dihapus. Lot ini mungkin sudah tercatat pada penjualan.';
+            }
+        }
+    }
+}
+
+$batches = mysqli_query(
+    $conn,
+    "SELECT b.id_batch, t.nama_tanaman, i.nama_instalasi
+     FROM batch_tanam b
+     JOIN tanaman t ON t.id_tanaman = b.id_tanaman
+     JOIN instalasi i ON i.id_instalasi = b.id_instalasi
+     WHERE b.status <> 'Selesai'
+     ORDER BY b.id_batch DESC"
+);
+$harvests = mysqli_query(
+    $conn,
+    'SELECT p.id_panen, p.tgl_panen, p.berat_kg, p.grade, b.id_batch, t.nama_tanaman
+     FROM panen p
+     JOIN batch_tanam b ON b.id_batch = p.id_batch
+     JOIN tanaman t ON t.id_tanaman = b.id_tanaman
+     ORDER BY p.tgl_panen DESC, p.id_panen DESC'
+);
+if (!$batches || !$harvests) {
+    die('Gagal memuat data panen: ' . htmlspecialchars(mysqli_error($conn), ENT_QUOTES, 'UTF-8'));
+}
+?>
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Panen - Hydrolog</title>
+    <link rel="stylesheet" href="../assets/css/style.css?v=<?= filemtime(__DIR__ . '/../assets/css/style.css'); ?>">
+</head>
+<body>
+    <header class="app-header">
+        <div class="header-inner">
+            <a class="brand" href="dashboard.php"><span class="brand-mark" aria-hidden="true">♧</span><span class="brand-name">Hydro<span>log</span><small>MANAJEMEN &amp; TRACEABILITY</small></span></a>
+            <div class="header-actions">
+                <span class="user-chip"><?= htmlspecialchars($_SESSION['nama'], ENT_QUOTES, 'UTF-8'); ?> · <?= htmlspecialchars($_SESSION['role'], ENT_QUOTES, 'UTF-8'); ?></span>
+                <a class="logout-link" href="../auth/logout.php">Keluar</a>
+            </div>
+        </div>
+        <nav class="app-nav" aria-label="Navigasi utama">
+            <a href="dashboard.php">Ringkasan</a><a href="batch.php">Batch Tanam</a><a href="panen.php" aria-current="page">Panen</a><a href="monitoring.php">Monitoring Nutrisi</a><a href="bahan.php">Inventaris Bahan</a><a href="pemakaian.php">Pemakaian Bahan</a><a href="hama.php">Hama &amp; Penyakit</a><a href="tanaman.php">Data Tanaman</a><a href="sistem.php">Sistem Hidroponik</a><a href="instalasi.php">Instalasi Kebun</a><a href="pelanggan_admin.php">Data Pelanggan</a><a href="pesanan.php">Pesanan</a>
+        </nav>
+    </header>
+    <main class="page-content">
+        <h1>Panen</h1>
+        <p>Catat hasil panen per batch untuk menjaga stok lot dan traceability penjualan.</p>
+        <?php if ($error): ?><p class="form-message is-error" role="alert"><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8'); ?></p><?php endif; ?>
+        <?php if ($notice): ?><p class="form-message is-success" role="status"><?= htmlspecialchars($notice, ENT_QUOTES, 'UTF-8'); ?></p><?php endif; ?>
+
+        <h3>Catat hasil panen</h3>
+        <form method="post">
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
+            <label>Batch dan tanaman:</label><br>
+            <select name="id_batch" required>
+                <option value="">Pilih batch</option>
+                <?php while ($batch = mysqli_fetch_assoc($batches)): ?>
+                    <option value="<?= (int) $batch['id_batch']; ?>">Batch #<?= (int) $batch['id_batch']; ?> · <?= htmlspecialchars($batch['nama_tanaman'], ENT_QUOTES, 'UTF-8'); ?> · <?= htmlspecialchars($batch['nama_instalasi'], ENT_QUOTES, 'UTF-8'); ?></option>
+                <?php endwhile; ?>
+            </select><br><br>
+            <label>Tanggal panen:</label><br>
+            <input type="date" name="tgl_panen" value="<?= date('Y-m-d'); ?>" required><br><br>
+            <label>Berat panen (kg):</label><br>
+            <input type="number" name="berat_kg" min="0.01" step="0.01" required><br><br>
+            <label>Grade (opsional):</label><br>
+            <input type="text" name="grade" maxlength="20" placeholder="Contoh: Grade A"><br><br>
+            <button type="submit" name="tambah_panen" value="1">Simpan panen</button>
+        </form>
+
+        <h3>Riwayat panen</h3>
+        <div class="data-table-wrap">
+            <table class="data-table data-table-compact">
+                <thead><tr><th>Lot</th><th>Tanggal</th><th>Tanaman</th><th>Batch</th><th>Berat</th><th>Grade</th><th>Aksi</th></tr></thead>
+                <tbody>
+                    <?php if (mysqli_num_rows($harvests) === 0): ?>
+                        <tr><td colspan="7">Belum ada catatan panen.</td></tr>
+                    <?php else: ?>
+                        <?php while ($harvest = mysqli_fetch_assoc($harvests)): ?>
+                            <tr>
+                                <td>#<?= (int) $harvest['id_panen']; ?></td>
+                                <td><?= htmlspecialchars($harvest['tgl_panen'], ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?= htmlspecialchars($harvest['nama_tanaman'], ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td>#<?= (int) $harvest['id_batch']; ?></td>
+                                <td><?= number_format((float) $harvest['berat_kg'], 2, ',', '.'); ?> kg</td>
+                                <td><?= htmlspecialchars($harvest['grade'] ?: '—', ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td>
+                                    <form method="post" class="inline-action-form" onsubmit="return confirm('Hapus catatan panen ini?');">
+                                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
+                                        <input type="hidden" name="id_panen" value="<?= (int) $harvest['id_panen']; ?>">
+                                        <button type="submit" name="hapus_panen" value="1">Hapus</button>
+                                    </form>
+                                </td>
+                            </tr>
+                        <?php endwhile; ?>
+                    <?php endif; ?>
+                </tbody>
+            </table>
+        </div>
+    </main>
+</body>
+</html>

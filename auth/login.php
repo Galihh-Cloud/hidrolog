@@ -37,59 +37,69 @@ if (isset($_POST['login'])){
 </head>
 <body class="login-page">
     <section class="login-story">
-        <a class="brand" href="../index.php" aria-label="Hydrolog beranda">
-            <span class="brand-mark" aria-hidden="true">♧</span>
-            <span class="brand-name">Hydro<span>log</span><small>MANAJEMEN &amp; TRACEABILITY</small></span>
-        </a>
-
         <div class="story-content">
-            <span class="eyebrow">Platform terpadu kebun hidroponik</span>
-            <h1>Kendali penuh produksi hidroponik dari benih hingga panen.</h1>
-            <p>Catat siklus tanam, pantau kestabilan pH dan PPM larutan nutrisi, serta kelola data kebun dalam satu tempat.</p>
-            <div class="role-cards">
-                <article class="role-card">
-                    <strong>Admin Kebun</strong>
-                    <p>Kelola instalasi, tanaman, batch, dan data kebun.</p>
-                </article>
-                <article class="role-card">
-                    <strong>Petani Kebun</strong>
-                    <p>Catat batch tanam dan pantau nutrisi harian.</p>
-                </article>
-                <article class="role-card">
-                    <strong>Panen Terpantau</strong>
-                    <p>Ikuti perkembangan tanaman hingga waktu panen.</p>
-                </article>
+            <div class="story-copy">
+                <span class="eyebrow">Platform hidroponik</span>
+                <h1>Kelola hidroponik dalam satu tempat.</h1>
+                <p>Pantau nutrisi, kelola produk, dan ikuti pesanan langsung dari dashboard Hidrolog.</p>
+            </div>
+            <div class="login-illustration" aria-hidden="true">
+                <div class="diagram-grid">
+                    <span class="diagram-dot diagram-dot-start"></span>
+                    <span class="diagram-dot diagram-dot-end"></span>
+                    <span class="diagram-connector"></span>
+                    <span class="diagram-node diagram-water">
+                        <svg viewBox="0 0 24 24" focusable="false"><path d="M12 3.5S5.5 11 5.5 15.5a6.5 6.5 0 0 0 13 0C18.5 11 12 3.5 12 3.5Z"></path></svg>
+                    </span>
+                    <span class="diagram-node diagram-plant">
+                        <svg viewBox="0 0 64 64" focusable="false"><path d="M32 52V30M32 33C18 33 12 25 12 14c12 0 20 6 20 19ZM32 27c0-12 7-19 20-19 0 12-7 19-20 19Z"></path></svg>
+                    </span>
+                    <span class="diagram-node diagram-health">
+                        <svg viewBox="0 0 24 24" focusable="false"><path d="M3 12h5l3-6 4 12 3-6h3"></path></svg>
+                    </span>
+                </div>
             </div>
         </div>
 
         <footer class="login-footer">
-            <span>&copy; <?= date('Y'); ?> Hydrolog Indonesia</span>
-            <span>Transparansi mutu &amp; efisiensi kebun</span>
+            <strong>HIDROLOG</strong>
+            <span>Ruang kerja hidroponik</span>
         </footer>
     </section>
 
     <main class="login-area">
         <section class="login-card">
             <a class="brand" href="../index.php" aria-label="Hydrolog">
-                <span class="brand-mark" aria-hidden="true">♧</span>
-                <span class="brand-name">Hydro<span>log</span><small>MANAJEMEN &amp; TRACEABILITY</small></span>
+                <span class="brand-mark" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" focusable="false"><path d="M19.5 4.5c-7 .2-11.8 3.8-11.8 9 0 2.5 1.7 4.3 4.1 4.3 5.1 0 7.5-6.2 7.7-13.3Z"></path><path d="m5 20 9.2-9.2"></path></svg>
+                </span>
+                <span class="brand-name">Hidrolog</span>
             </a>
-            <h2>Selamat Datang Kembali</h2>
-            <p class="login-description">Masuk untuk mengelola kebun Hydrolog Anda.</p>
+            <h2>Masuk ke Hidrolog</h2>
+            <p class="login-description">Gunakan akunmu untuk membuka dashboard.</p>
             <?php if ($error): ?>
                 <p class="login-error" role="alert"><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8'); ?></p>
             <?php endif; ?>
             <form method="POST" action="">
-                <label for="username">Username</label>
-                <input id="username" type="text" name="username" autocomplete="username" required>
+                <label for="username">Nama pengguna</label>
+                <span class="login-input-wrap">
+                    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="3.5"></circle><path d="M5 20v-1.5a7 7 0 0 1 14 0V20Z"></path></svg>
+                    <input id="username" type="text" name="username" autocomplete="username" placeholder="Masukkan nama pengguna" required>
+                </span>
                 <label for="password">Kata sandi</label>
-                <input id="password" type="password" name="password" autocomplete="current-password" required>
-                <button type="submit" name="login">Masuk ke Aplikasi <span aria-hidden="true">→</span></button>
+                <span class="login-input-wrap">
+                    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="10" width="14" height="11" rx="2"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3"></path></svg>
+                    <input id="password" type="password" name="password" autocomplete="current-password" placeholder="Masukkan kata sandi" required>
+                </span>
+                <button type="submit" name="login">Masuk <span aria-hidden="true">→</span></button>
             </form>
-            <aside class="login-hint">
-                <strong>Akun bawaan sistem</strong>
-                Admin: admin / admin123 · Petani: petani / petani123 · Pelanggan: resto_hijau / pelanggan123
-            </aside>
+            <details class="login-hint">
+                <summary>Akun demo</summary>
+                <div>
+                    <strong>Akun bawaan sistem</strong>
+                    Admin: admin / admin123 · Petani: petani / petani123 · Pelanggan: pelanggan / pelanggan123
+                </div>
+            </details>
         </section>
     </main>
 </body>
