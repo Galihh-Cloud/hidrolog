@@ -4,6 +4,9 @@ require_roles(['pelanggan'], '../auth/login.php', 'dashboard.php');
 require '../config/koneksi.php';
 
 $id_user = (int) $_SESSION['id_user'];
+$biaya_admin_kg = (float) BIAYA_ADMIN_PER_TRANSAKSI;
+$persen_komisi = (float) PERSEN_KOMISI_PLATFORM;
+
 $status_labels = [
     'Diproses' => 'is-processing',
     'Dikemas' => 'is-packed',
@@ -23,18 +26,9 @@ $profile_statement = mysqli_prepare(
      JOIN users ON users.id_user = pelanggan.id_user
      WHERE pelanggan.id_user = ?'
 );
-
-if (!$profile_statement) {
-    die('Gagal menyiapkan profil pelanggan: ' . htmlspecialchars(mysqli_error($conn), ENT_QUOTES, 'UTF-8'));
-}
-
 mysqli_stmt_bind_param($profile_statement, 'i', $id_user);
-if (!mysqli_stmt_execute($profile_statement)) {
-    die('Gagal memuat profil pelanggan: ' . htmlspecialchars(mysqli_stmt_error($profile_statement), ENT_QUOTES, 'UTF-8'));
-}
-
-$profile_result = mysqli_stmt_get_result($profile_statement);
-$profile = $profile_result ? mysqli_fetch_assoc($profile_result) : null;
+mysqli_stmt_execute($profile_statement);
+$profile = mysqli_fetch_assoc(mysqli_stmt_get_result($profile_statement));
 mysqli_stmt_close($profile_statement);
 
 if (!$profile) {
@@ -49,11 +43,44 @@ $profile_error = '';
 $profile_notice = '';
 
 $order_error = '';
-$order_notice = isset($_GET['pesan']) && $_GET['pesan'] === 'berhasil_pesan'
-    ? 'Pesanan Anda berhasil dibuat dan langsung diproses oleh kebun!'
-    : '';
+$order_notice = '';
+if (isset($_GET['pesan']) && $_GET['pesan'] === 'berhasil_pesan') {
+    $order_notice = 'Pesanan Anda berhasil dibuat dan langsung diproses oleh kebun!';
+} elseif (isset($_GET['pesan']) && $_GET['pesan'] === 'berhasil_komplain') {
+    $order_notice = 'Komplain pesanan berhasil dikirim ke kebun penjual untuk ditindaklanjuti.';
+}
 
-// PROSES PESAN MANDIRI OLEH PELANGGAN
+// PROSES AJUKAN KOMPLAIN OLEH PELANGGAN
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['kirim_komplain'])) {
+    $token = (string) ($_POST['csrf_token'] ?? '');
+    $id_penjualan_komplain = (int) ($_POST['id_penjualan'] ?? 0);
+    $kategori_komplain = trim((string) ($_POST['kategori'] ?? ''));
+    $deskripsi_komplain = trim((string) ($_POST['deskripsi'] ?? ''));
+
+    if (!hash_equals($_SESSION['csrf_token'], $token)) {
+        $order_error = 'Sesi formulir tidak valid. Muat ulang halaman lalu coba kembali.';
+    } elseif ($id_penjualan_komplain < 1 || $kategori_komplain === '' || $deskripsi_komplain === '') {
+        $order_error = 'Kategori dan kronologi komplain wajib diisi lengkap.';
+    } else {
+        $cek_pesanan = mysqli_prepare($conn, 'SELECT id_penjualan FROM penjualan WHERE id_penjualan = ? AND id_pelanggan = ?');
+        mysqli_stmt_bind_param($cek_pesanan, 'ii', $id_penjualan_komplain, $id_pelanggan);
+        mysqli_stmt_execute($cek_pesanan);
+        mysqli_stmt_store_result($cek_pesanan);
+        if (mysqli_stmt_num_rows($cek_pesanan) === 1) {
+            $ins_komplain = mysqli_prepare($conn, 'INSERT INTO komplain_pesanan (id_penjualan, id_pelanggan, kategori, deskripsi) VALUES (?, ?, ?, ?)');
+            mysqli_stmt_bind_param($ins_komplain, 'iiss', $id_penjualan_komplain, $id_pelanggan, $kategori_komplain, $deskripsi_komplain);
+            mysqli_stmt_execute($ins_komplain);
+            mysqli_stmt_close($ins_komplain);
+            mysqli_stmt_close($cek_pesanan);
+            header('Location: pelanggan.php?pesan=berhasil_komplain#pesanan');
+            exit;
+        }
+        mysqli_stmt_close($cek_pesanan);
+        $order_error = 'Pesanan tidak ditemukan.';
+    }
+}
+
+// PROSES PESAN MANDIRI OLEH PELANGGAN (Harga Katalog All-In)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['buat_pesanan_mandiri'])) {
     $token = isset($_POST['csrf_token']) ? (string) $_POST['csrf_token'] : '';
     $id_panen = isset($_POST['id_panen']) ? (int) $_POST['id_panen'] : 0;
@@ -67,32 +94,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['buat_pesanan_mandiri'
         try {
             mysqli_begin_transaction($conn);
 
-            $lot_statement = mysqli_prepare($conn, 'SELECT berat_kg, harga_per_kg FROM panen WHERE id_panen = ? FOR UPDATE');
-            if (!$lot_statement) {
-                throw new RuntimeException(mysqli_error($conn));
-            }
+            $lot_statement = mysqli_prepare(
+                $conn,
+                'SELECT p.berat_kg, p.harga_per_kg, u.status_akun
+                 FROM panen p
+                 JOIN batch_tanam bt ON bt.id_batch = p.id_batch
+                 JOIN instalasi i ON i.id_instalasi = bt.id_instalasi
+                 LEFT JOIN users u ON u.id_user = i.id_user
+                 WHERE p.id_panen = ? FOR UPDATE'
+            );
             mysqli_stmt_bind_param($lot_statement, 'i', $id_panen);
-            if (!mysqli_stmt_execute($lot_statement)) {
-                throw new RuntimeException(mysqli_stmt_error($lot_statement));
-            }
-            $lot_result = mysqli_stmt_get_result($lot_statement);
-            $lot = $lot_result ? mysqli_fetch_assoc($lot_result) : null;
+            mysqli_stmt_execute($lot_statement);
+            $lot = mysqli_fetch_assoc(mysqli_stmt_get_result($lot_statement));
             mysqli_stmt_close($lot_statement);
 
             if (!$lot || (float) $lot['harga_per_kg'] <= 0) {
                 throw new DomainException('Produk tidak ditemukan atau harga belum tersedia.');
             }
+            if (!empty($lot['status_akun']) && $lot['status_akun'] !== 'mitra_aktif') {
+                throw new DomainException('Produk dari kebun ini sedang tidak tersedia untuk dipesan.');
+            }
 
             $sold_statement = mysqli_prepare($conn, 'SELECT COALESCE(SUM(berat_kg), 0) AS terjual FROM detail_penjualan WHERE id_panen = ?');
-            if (!$sold_statement) {
-                throw new RuntimeException(mysqli_error($conn));
-            }
             mysqli_stmt_bind_param($sold_statement, 'i', $id_panen);
-            if (!mysqli_stmt_execute($sold_statement)) {
-                throw new RuntimeException(mysqli_stmt_error($sold_statement));
-            }
-            $sold_result = mysqli_stmt_get_result($sold_statement);
-            $sold = $sold_result ? mysqli_fetch_assoc($sold_result) : ['terjual' => 0];
+            mysqli_stmt_execute($sold_statement);
+            $sold = mysqli_fetch_assoc(mysqli_stmt_get_result($sold_statement)) ?: ['terjual' => 0];
             mysqli_stmt_close($sold_statement);
 
             $available = (float) $lot['berat_kg'] - (float) $sold['terjual'];
@@ -100,26 +126,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['buat_pesanan_mandiri'
                 throw new DomainException('Jumlah pesanan melebihi sisa stok yang tersedia (' . number_format($available, 2, ',', '.') . ' kg).');
             }
 
-            $sale_statement = mysqli_prepare($conn, "INSERT INTO penjualan (tanggal, status_pesanan, id_pelanggan, id_user) VALUES (NOW(), 'Diproses', ?, NULL)");
-            if (!$sale_statement) {
-                throw new RuntimeException(mysqli_error($conn));
-            }
-            mysqli_stmt_bind_param($sale_statement, 'i', $id_pelanggan);
-            if (!mysqli_stmt_execute($sale_statement)) {
-                throw new RuntimeException(mysqli_stmt_error($sale_statement));
-            }
+            $harga_dasar_petani = (float) $lot['harga_per_kg'];
+            $subtotal_petani = $berat_kg * $harga_dasar_petani;
+            $biaya_layanan = round($berat_kg * $biaya_admin_kg, 2);
+            $komisi_platform = round($subtotal_petani * $persen_komisi, 2);
+
+            $sale_statement = mysqli_prepare($conn, "INSERT INTO penjualan (tanggal, status_pesanan, biaya_layanan, komisi_platform, id_pelanggan, id_user) VALUES (NOW(), 'Diproses', ?, ?, ?, NULL)");
+            mysqli_stmt_bind_param($sale_statement, 'ddi', $biaya_layanan, $komisi_platform, $id_pelanggan);
+            mysqli_stmt_execute($sale_statement);
             $id_penjualan_baru = (int) mysqli_insert_id($conn);
             mysqli_stmt_close($sale_statement);
 
-            $harga_fiks = (float) $lot['harga_per_kg'];
             $detail_statement = mysqli_prepare($conn, 'INSERT INTO detail_penjualan (id_penjualan, id_panen, berat_kg, harga_per_kg) VALUES (?, ?, ?, ?)');
-            if (!$detail_statement) {
-                throw new RuntimeException(mysqli_error($conn));
-            }
-            mysqli_stmt_bind_param($detail_statement, 'iidd', $id_penjualan_baru, $id_panen, $berat_kg, $harga_fiks);
-            if (!mysqli_stmt_execute($detail_statement)) {
-                throw new RuntimeException(mysqli_stmt_error($detail_statement));
-            }
+            mysqli_stmt_bind_param($detail_statement, 'iidd', $id_penjualan_baru, $id_panen, $berat_kg, $harga_dasar_petani);
+            mysqli_stmt_execute($detail_statement);
             mysqli_stmt_close($detail_statement);
 
             mysqli_commit($conn);
@@ -159,24 +179,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_profile'])) {
                  SET nama_pelanggan = ?, kontak = NULLIF(?, ''), alamat = NULLIF(?, '')
                  WHERE id_user = ?"
             );
-            if (!$update_customer) {
-                throw new RuntimeException(mysqli_error($conn));
-            }
-
             mysqli_stmt_bind_param($update_customer, 'sssi', $profile_name, $profile_contact, $profile_address, $id_user);
-            if (!mysqli_stmt_execute($update_customer)) {
-                throw new RuntimeException(mysqli_stmt_error($update_customer));
-            }
+            mysqli_stmt_execute($update_customer);
 
             $update_user = mysqli_prepare($conn, 'UPDATE users SET nama = ? WHERE id_user = ?');
-            if (!$update_user) {
-                throw new RuntimeException(mysqli_error($conn));
-            }
-
             mysqli_stmt_bind_param($update_user, 'si', $profile_name, $id_user);
-            if (!mysqli_stmt_execute($update_user)) {
-                throw new RuntimeException(mysqli_stmt_error($update_user));
-            }
+            mysqli_stmt_execute($update_user);
 
             mysqli_commit($conn);
             $_SESSION['nama'] = $profile_name;
@@ -194,31 +202,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_profile'])) {
 
 $query = "SELECT penjualan.id_penjualan, penjualan.tanggal, penjualan.status_pesanan,
                  penjualan.kurir_pengiriman, penjualan.nomor_resi, penjualan.catatan_pengiriman,
-                 penjualan.diperbarui_pada, detail_penjualan.berat_kg, detail_penjualan.harga_per_kg,
-                 panen.tgl_panen, panen.grade, batch_tanam.id_batch, tanaman.nama_tanaman
+                 penjualan.biaya_layanan, penjualan.diperbarui_pada, detail_penjualan.berat_kg, detail_penjualan.harga_per_kg,
+                 panen.tgl_panen, panen.grade, batch_tanam.id_batch, tanaman.nama_tanaman,
+                 COALESCE(users.nama_kebun, users.nama, 'Kebun') AS nama_kebun
           FROM pelanggan
           JOIN penjualan ON penjualan.id_pelanggan = pelanggan.id_pelanggan
           JOIN detail_penjualan ON detail_penjualan.id_penjualan = penjualan.id_penjualan
           JOIN panen ON panen.id_panen = detail_penjualan.id_panen
           JOIN batch_tanam ON batch_tanam.id_batch = panen.id_batch
           JOIN tanaman ON tanaman.id_tanaman = batch_tanam.id_tanaman
+          JOIN instalasi ON instalasi.id_instalasi = batch_tanam.id_instalasi
+          LEFT JOIN users ON users.id_user = instalasi.id_user
           WHERE pelanggan.id_user = ?
           ORDER BY penjualan.tanggal DESC, penjualan.id_penjualan DESC, panen.tgl_panen DESC";
 $statement = mysqli_prepare($conn, $query);
-
-if (!$statement) {
-    die('Gagal menyiapkan riwayat pembelian: ' . htmlspecialchars(mysqli_error($conn), ENT_QUOTES, 'UTF-8'));
-}
-
 mysqli_stmt_bind_param($statement, 'i', $id_user);
-if (!mysqli_stmt_execute($statement)) {
-    die('Gagal memuat riwayat pembelian: ' . htmlspecialchars(mysqli_stmt_error($statement), ENT_QUOTES, 'UTF-8'));
-}
-
+mysqli_stmt_execute($statement);
 $result = mysqli_stmt_get_result($statement);
-if (!$result) {
-    die('Gagal membaca riwayat pembelian: ' . htmlspecialchars(mysqli_stmt_error($statement), ENT_QUOTES, 'UTF-8'));
-}
 
 $orders = [];
 while ($row = mysqli_fetch_assoc($result)) {
@@ -230,29 +230,49 @@ while ($row = mysqli_fetch_assoc($result)) {
             'kurir' => $row['kurir_pengiriman'],
             'resi' => $row['nomor_resi'],
             'catatan' => $row['catatan_pengiriman'],
+            'biaya_layanan' => (float) $row['biaya_layanan'],
             'diperbarui_pada' => $row['diperbarui_pada'],
-            'total' => 0,
+            'total' => (float) $row['biaya_layanan'],
             'berat' => 0,
+            'kebun_list' => [],
             'items' => [],
         ];
+    }
+
+    if (!empty($row['nama_kebun']) && !in_array($row['nama_kebun'], $orders[$id_penjualan]['kebun_list'], true)) {
+        $orders[$id_penjualan]['kebun_list'][] = $row['nama_kebun'];
     }
 
     $subtotal = (float) $row['berat_kg'] * (float) $row['harga_per_kg'];
     $orders[$id_penjualan]['total'] += $subtotal;
     $orders[$id_penjualan]['berat'] += (float) $row['berat_kg'];
+    $row['harga_tampil_kg'] = (float) $row['harga_per_kg'] + $biaya_admin_kg;
     $row['subtotal'] = $subtotal;
-    $orders[$id_penjualan]['items'][] =$row;
+    $orders[$id_penjualan]['items'][] = $row;
 }
 mysqli_stmt_close($statement);
 
+// Ambil daftar komplain pelanggan ini
+$komplain_by_order = [];
+$stmt_komplain = mysqli_prepare($conn, 'SELECT * FROM komplain_pesanan WHERE id_pelanggan = ? ORDER BY dibuat_pada DESC');
+mysqli_stmt_bind_param($stmt_komplain, 'i', $id_pelanggan);
+mysqli_stmt_execute($stmt_komplain);
+$q_komplain = mysqli_stmt_get_result($stmt_komplain);
+if ($q_komplain) {
+    while ($k = mysqli_fetch_assoc($q_komplain)) {
+        $komplain_by_order[(int) $k['id_penjualan']][] = $k;
+    }
+}
+mysqli_stmt_close($stmt_komplain);
+
 $item_count = 0;
-foreach ($orders as$order) {
+foreach ($orders as $order) {
     $item_count += count($order['items']);
 }
 
 $catalog_query = "SELECT panen.id_panen, panen.tgl_panen, panen.grade, panen.berat_kg, panen.harga_per_kg,
                          tanaman.nama_tanaman, tanaman.gambar,
-                         users.nama_kebun, users.nama AS nama_petani,
+                         users.nama_kebun, users.nama AS nama_petani, users.paket_langganan,
                          COALESCE(sold.berat_terjual, 0) AS berat_terjual,
                          GREATEST(panen.berat_kg - COALESCE(sold.berat_terjual, 0), 0) AS stok_tersedia
                   FROM panen
@@ -266,16 +286,12 @@ $catalog_query = "SELECT panen.id_panen, panen.tgl_panen, panen.grade, panen.ber
                       GROUP BY id_panen
                   ) AS sold ON sold.id_panen = panen.id_panen
                   WHERE instalasi.id_user IS NULL OR users.status_akun = 'mitra_aktif'
-                  ORDER BY stok_tersedia DESC, panen.tgl_panen DESC, panen.id_panen DESC";
-$catalog = mysqli_query($conn,$catalog_query);
-
-if (!$catalog) {
-    die('Gagal memuat katalog produk: ' . htmlspecialchars(mysqli_error($conn), ENT_QUOTES, 'UTF-8'));
-}
+                  ORDER BY (stok_tersedia > 0) DESC, (users.paket_langganan = 'pro') DESC, panen.tgl_panen DESC, panen.id_panen DESC";
+$catalog = mysqli_query($conn, $catalog_query);
 
 $notifications = $orders;
-uasort($notifications, function ($first,$second) {
-    return strcmp($second['diperbarui_pada'],$first['diperbarui_pada']);
+uasort($notifications, function ($first, $second) {
+    return strcmp($second['diperbarui_pada'], $first['diperbarui_pada']);
 });
 $notifications = array_slice($notifications, 0, 3, true);
 ?>
@@ -302,7 +318,7 @@ $notifications = array_slice($notifications, 0, 3, true);
         <nav class="app-nav customer-nav" aria-label="Navigasi pelanggan">
             <a href="#ringkasan" aria-current="page">Ringkasan</a>
             <a href="#katalog">Katalog</a>
-            <a href="#pesanan">Pesanan</a>
+            <a href="#pesanan">Pesanan &amp; Komplain</a>
             <a href="#riwayat">Traceability</a>
             <a href="#notifikasi">Notifikasi</a>
             <a href="#profil">Profil</a>
@@ -315,7 +331,7 @@ $notifications = array_slice($notifications, 0, 3, true);
             <div>
                 <span class="eyebrow">Portal Pelanggan</span>
                 <h1>Selamat datang, <?= htmlspecialchars($_SESSION['nama'], ENT_QUOTES, 'UTF-8'); ?></h1>
-                <p>Pesan hasil panen segar langsung dari kebun, lacak pengiriman, dan pantau asal batch produk Anda.</p>
+                <p>Pesan hasil panen segar langsung dari kebun mitra, lacak pengiriman, dan pantau asal batch produk Anda.</p>
             </div>
             <a class="dashboard-primary-action" href="#katalog">Pesan Hasil Panen</a>
         </section>
@@ -336,7 +352,7 @@ $notifications = array_slice($notifications, 0, 3, true);
         <section class="customer-section" id="katalog" aria-labelledby="catalog-title">
             <div class="dashboard-section-heading">
                 <h2 id="catalog-title">Katalog Hasil Panen</h2>
-                <p>Pilih produk panen yang tersedia dan masukkan berat (kg) untuk langsung membuat pesanan.</p>
+                <p>Pilih produk panen yang tersedia dan masukkan berat (kg) untuk langsung membuat pesanan (harga sudah termasuk biaya layanan platform).</p>
             </div>
             <?php if ($order_error): ?>
                 <p class="form-message is-error" role="alert"><?= htmlspecialchars($order_error, ENT_QUOTES, 'UTF-8'); ?></p>
@@ -353,7 +369,11 @@ $notifications = array_slice($notifications, 0, 3, true);
                 <div class="customer-product-grid">
                     <?php while ($product = mysqli_fetch_assoc($catalog)): ?>
                         <?php
-                        $available = (float) $product['stok_tersedia'];$price = (float) $product['harga_per_kg'];$can_order = ($available > 0 &&$price > 0);
+                        $available = (float) $product['stok_tersedia'];
+                        $base_price = (float) $product['harga_per_kg'];
+                        $display_price = $base_price > 0 ? ($base_price + $biaya_admin_kg) : 0;
+                        $can_order = ($available > 0 && $display_price > 0);
+                        $is_pro_seller = ($product['paket_langganan'] ?? 'gratis') === 'pro';
                         ?>
                         <article class="dashboard-panel customer-product">
                             <div class="customer-product-media">
@@ -370,15 +390,20 @@ $notifications = array_slice($notifications, 0, 3, true);
                                 <span class="customer-product-lot">Lot #<?= (int) $product['id_panen']; ?></span>
                             </div>
                             <h3><?= htmlspecialchars($product['nama_tanaman'], ENT_QUOTES, 'UTF-8'); ?></h3>
-                            <p style="font-weight:600; color:#1f6f43; margin-bottom:4px;">🌱 <?= htmlspecialchars($product['nama_kebun'] ?: ($product['nama_petani'] ?: 'Kebun Utama HydroLog'), ENT_QUOTES, 'UTF-8'); ?></p>
+                            <p style="font-weight:600; color:#1f6f43; margin-bottom:4px;">
+                                🌱 <?= htmlspecialchars($product['nama_kebun'] ?: ($product['nama_petani'] ?: 'Kebun Utama HydroLog'), ENT_QUOTES, 'UTF-8'); ?>
+                                <?php if ($is_pro_seller): ?>
+                                    <span style="display:inline-block; margin-left:4px; padding:2px 8px; font-size:11px; border-radius:999px; background:#fef3c7; color:#92400e; border:1px solid #f59e0b;">★ Terverifikasi Unggul</span>
+                                <?php endif; ?>
+                            </p>
                             <p><?= htmlspecialchars($product['grade'] ?: 'Grade standar', ENT_QUOTES, 'UTF-8'); ?> · Panen <?= date('d/m/Y', strtotime($product['tgl_panen'])); ?></p>
                             <dl class="customer-product-details">
                                 <div><dt>Stok tersedia</dt><dd><?= number_format($available, 2, ',', '.'); ?> kg</dd></div>
                                 <div>
                                     <dt>Harga</dt>
                                     <dd>
-                                        <?php if ($price > 0): ?>
-                                            Rp <?= number_format($price, 0, ',', '.'); ?> / kg
+                                        <?php if ($display_price > 0): ?>
+                                            Rp <?= number_format($display_price, 0, ',', '.'); ?> / kg
                                         <?php else: ?>
                                             Belum ditentukan
                                         <?php endif; ?>
@@ -387,7 +412,7 @@ $notifications = array_slice($notifications, 0, 3, true);
                             </dl>
 
                             <?php if ($can_order): ?>
-                                <form method="post" class="customer-order-form" data-price="<?= htmlspecialchars((string) $price, ENT_QUOTES, 'UTF-8'); ?>">
+                                <form method="post" class="customer-order-form" data-price="<?= htmlspecialchars((string) $display_price, ENT_QUOTES, 'UTF-8'); ?>">
                                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
                                     <input type="hidden" name="id_panen" value="<?= (int) $product['id_panen']; ?>">
                                     <div class="customer-order-row">
@@ -395,8 +420,8 @@ $notifications = array_slice($notifications, 0, 3, true);
                                             <input type="number" name="berat_kg" min="0.1" max="<?= htmlspecialchars((string) $available, ENT_QUOTES, 'UTF-8'); ?>" step="0.1" value="1" required>
                                         </label>
                                         <div class="customer-order-subtotal">
-                                            <span>Total</span>
-                                            <strong>Rp <?= number_format($price, 0, ',', '.'); ?></strong>
+                                            <span>Total Pembayaran</span>
+                                            <strong>Rp <?= number_format($display_price, 0, ',', '.'); ?></strong>
                                         </div>
                                     </div>
                                     <button type="submit" name="buat_pesanan_mandiri" value="1" class="form-submit customer-order-btn">Pesan Sekarang</button>
@@ -410,8 +435,8 @@ $notifications = array_slice($notifications, 0, 3, true);
 
         <section class="customer-section" id="pesanan" aria-labelledby="orders-title">
             <div class="dashboard-section-heading">
-                <h2 id="orders-title">Status Pesanan &amp; Pengiriman</h2>
-                <p>Pantau proses pengemasan dan pengiriman pesanan Anda secara real-time.</p>
+                <h2 id="orders-title">Status Pesanan &amp; Pusat Komplain</h2>
+                <p>Pantau proses pengiriman atau ajukan komplain langsung ke kebun penjual jika kualitas hasil panen tidak sesuai.</p>
             </div>
             <?php if (!$orders): ?>
                 <article class="dashboard-panel customer-empty">
@@ -420,12 +445,15 @@ $notifications = array_slice($notifications, 0, 3, true);
                 </article>
             <?php else: ?>
                 <div class="customer-order-list">
-                    <?php foreach ($orders as $id_penjualan =>$order): ?>
-                        <?php $status_class = $status_labels[$order['status']] ?? 'is-processing'; ?>
+                    <?php foreach ($orders as $id_penjualan => $order): ?>
+                        <?php
+                        $status_class = $status_labels[$order['status']] ?? 'is-processing';
+                        $label_kebun = !empty($order['kebun_list']) ? implode(', ', $order['kebun_list']) : 'Kebun';
+                        ?>
                         <article class="dashboard-panel customer-order">
                             <div class="dashboard-panel-heading customer-order-heading">
                                 <div>
-                                    <h3>Pesanan #<?= (int) $id_penjualan; ?></h3>
+                                    <h3>Pesanan #<?= (int) $id_penjualan; ?> · <?= htmlspecialchars($label_kebun, ENT_QUOTES, 'UTF-8'); ?></h3>
                                     <p><?= date('d/m/Y H:i', strtotime($order['tanggal'])); ?> · <?= number_format($order['berat'], 2, ',', '.'); ?> kg</p>
                                 </div>
                                 <strong class="customer-order-total">Rp <?= number_format($order['total'], 0, ',', '.'); ?></strong>
@@ -439,6 +467,53 @@ $notifications = array_slice($notifications, 0, 3, true);
                                 <?php endif; ?>
                                 <small>Pembaruan terakhir <?= date('d/m/Y H:i', strtotime($order['diperbarui_pada'])); ?></small>
                             </div>
+
+                            <?php if (!empty($komplain_by_order[$id_penjualan])): ?>
+                                <div style="margin-top:14px; display:grid; gap:10px;">
+                                    <strong style="font-size:14px; color:#1f2933;">Riwayat Komplain Pesanan Ini</strong>
+                                    <?php foreach ($komplain_by_order[$id_penjualan] as $kp): ?>
+                                        <div style="padding:12px 14px; background:#f8faf9; border-radius:10px; border:1px solid #e2e8e5; border-left:4px solid <?= $kp['status_komplain'] === 'Selesai' ? '#1f6f43' : '#d97706'; ?>;">
+                                            <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+                                                <strong><?= htmlspecialchars($kp['kategori'], ENT_QUOTES, 'UTF-8'); ?></strong>
+                                                <span class="status-badge"><?= htmlspecialchars($kp['status_komplain'], ENT_QUOTES, 'UTF-8'); ?></span>
+                                            </div>
+                                            <p style="margin:0; color:#334155;"><?= htmlspecialchars($kp['deskripsi'], ENT_QUOTES, 'UTF-8'); ?></p>
+                                            <div style="margin-top:10px; padding:10px 12px; background:#ffffff; border-radius:8px; border:1px solid #e5ece8;">
+                                                <span style="display:block; font-size:12px; font-weight:600; color:#1f6f43; margin-bottom:2px;">
+                                                    Tanggapan Kebun (<?= htmlspecialchars($label_kebun, ENT_QUOTES, 'UTF-8'); ?>)
+                                                </span>
+                                                <?php if (!empty($kp['tanggapan_penjual'])): ?>
+                                                    <p style="margin:0; color:#1f2933;"><?= htmlspecialchars($kp['tanggapan_penjual'], ENT_QUOTES, 'UTF-8'); ?></p>
+                                                <?php else: ?>
+                                                    <p style="margin:0; font-size:13px; color:#64748b;">Menunggu tanggapan dari pihak kebun.</p>
+                                                <?php endif; ?>
+                                            </div>
+                                        </div>
+                                    <?php endforeach; ?>
+                                </div>
+                            <?php endif; ?>
+
+                            <?php if (in_array($order['status'], ['Dikirim', 'Selesai'], true)): ?>
+                                <details style="margin-top:12px;">
+                                    <summary style="cursor:pointer; color:#b91c1c; font-weight:600;">Ajukan Komplain Pesanan #<?= (int) $id_penjualan; ?></summary>
+                                    <form method="post" style="margin-top:10px; display:grid; gap:10px; background:#f8faf9; padding:14px; border-radius:10px;">
+                                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
+                                        <input type="hidden" name="id_penjualan" value="<?= (int) $id_penjualan; ?>">
+                                        <label>Kategori Masalah
+                                            <select name="kategori" required>
+                                                <option value="Sayur layu / rusak saat diterima">Sayur layu / rusak saat diterima</option>
+                                                <option value="Berat kurang / tidak sesuai pesanan">Berat kurang / tidak sesuai pesanan</option>
+                                                <option value="Salah jenis sayuran / grade">Salah jenis sayuran / grade</option>
+                                                <option value="Kendala pengiriman kurir">Kendala pengiriman kurir</option>
+                                            </select>
+                                        </label>
+                                        <label>Deskripsi Keluhan
+                                            <textarea name="deskripsi" rows="2" required placeholder="Jelaskan kondisi produk yang diterima..."></textarea>
+                                        </label>
+                                        <button type="submit" name="kirim_komplain" value="1" class="form-submit" style="background:#b91c1c;">Kirim Komplain ke Kebun</button>
+                                    </form>
+                                </details>
+                            <?php endif; ?>
                         </article>
                     <?php endforeach; ?>
                 </div>
@@ -457,7 +532,7 @@ $notifications = array_slice($notifications, 0, 3, true);
                 </article>
             <?php else: ?>
                 <div class="customer-order-list">
-                    <?php foreach ($orders as $id_penjualan =>$order): ?>
+                    <?php foreach ($orders as $id_penjualan => $order): ?>
                         <article class="dashboard-panel customer-order">
                             <div class="dashboard-panel-heading customer-order-heading">
                                 <div>
@@ -481,14 +556,14 @@ $notifications = array_slice($notifications, 0, 3, true);
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        <?php foreach ($order['items'] as$item): ?>
+                                        <?php foreach ($order['items'] as $item): ?>
                                             <tr>
                                                 <td><strong><?= htmlspecialchars($item['nama_tanaman'], ENT_QUOTES, 'UTF-8'); ?></strong></td>
                                                 <td>#<?= (int) $item['id_batch']; ?></td>
                                                 <td><?= date('d/m/Y', strtotime($item['tgl_panen'])); ?></td>
                                                 <td><span class="table-status is-complete"><?= htmlspecialchars($item['grade'] ?: 'Standar', ENT_QUOTES, 'UTF-8'); ?></span></td>
                                                 <td><?= number_format((float) $item['berat_kg'], 2, ',', '.'); ?> kg</td>
-                                                <td>Rp <?= number_format((float) $item['harga_per_kg'], 0, ',', '.'); ?></td>
+                                                <td>Rp <?= number_format((float) $item['harga_tampil_kg'], 0, ',', '.'); ?></td>
                                             </tr>
                                         <?php endforeach; ?>
                                     </tbody>
@@ -565,8 +640,8 @@ $notifications = array_slice($notifications, 0, 3, true);
                     <p>Pilih produk yang bertanda Tersedia pada Katalog Hasil Panen, masukkan jumlah berat (kg), lalu klik Pesan Sekarang.</p>
                 </article>
                 <article class="dashboard-panel customer-help-card">
-                    <h3>Bagaimana cara melihat pengiriman?</h3>
-                    <p>Buka bagian Status Pesanan. Kurir dan nomor resi akan muncul setelah admin memperbarui informasi pengiriman.</p>
+                    <h3>Bagaimana jika produk bermasalah?</h3>
+                    <p>Pada pesanan berstatus Dikirim atau Selesai, klik Ajukan Komplain agar kebun penjual segera menindaklanjuti.</p>
                 </article>
                 <article class="dashboard-panel customer-help-card">
                     <h3>Perlu memperbarui alamat?</h3>

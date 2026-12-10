@@ -8,65 +8,174 @@ if (empty($_SESSION['csrf_token'])) {
 }
 
 $id_user = (int) $_SESSION['id_user'];
+$harga_pro = (int) HARGA_PAKET_PRO_BULANAN;
+$batas_gratis = (int) BATAS_INSTALASI_GRATIS;
 $error = '';
 $notice = '';
 
+if (isset($_GET['pesan']) && $_GET['pesan'] === 'pengajuan_pro_terkirim') {
+    $notice = 'Pengajuan upgrade ke Paket Pro beserta bukti transfer berhasil dikirim! Menunggu konfirmasi Admin.';
+}
+
+$stmt_user = mysqli_prepare($conn, 'SELECT nama, username, nama_kebun, kontak, alamat_kebun, foto_profil, status_akun, paket_langganan, pro_berlaku_hingga FROM users WHERE id_user = ?');
+mysqli_stmt_bind_param($stmt_user, 'i', $id_user);
+mysqli_stmt_execute($stmt_user);
+$profil = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt_user));
+mysqli_stmt_close($stmt_user);
+
+// PROSES PENGAJUAN UPGRADE PRO + UPLOAD GAMBAR BUKTI PEMBAYARAN
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajukan_pro'])) {
+    $token = (string) ($_POST['csrf_token'] ?? '');
+    $durasi = (int) ($_POST['durasi_bulan'] ?? 1);
+    $metode = trim((string) ($_POST['metode_pembayaran'] ?? ''));
+    $catatan = trim((string) ($_POST['catatan'] ?? ''));
+
+    $cek_pending = mysqli_query($conn, "SELECT id_langganan FROM langganan_petani WHERE id_user = $id_user AND status_pembayaran = 'Menunggu Konfirmasi' LIMIT 1");
+    $ada_pending = ($cek_pending && mysqli_num_rows($cek_pending) > 0);
+
+    if (!hash_equals($_SESSION['csrf_token'], $token)) {
+        $error = 'Sesi formulir tidak valid. Muat ulang halaman lalu coba kembali.';
+    } elseif ($ada_pending) {
+        $error = 'Anda masih memiliki pengajuan Paket Pro yang sedang menunggu konfirmasi Admin.';
+    } elseif (!in_array($durasi, [1, 3, 6, 12], true)) {
+        $error = 'Pilihan durasi langganan tidak valid.';
+    } elseif ($metode === '' || strlen($metode) > 50) {
+        $error = 'Pilih metode pembayaran terlebih dahulu.';
+    } elseif (!isset($_FILES['bukti_pembayaran']) || $_FILES['bukti_pembayaran']['error'] === UPLOAD_ERR_NO_FILE) {
+        $error = 'Wajib mengunggah gambar bukti pembayaran / struk transfer.';
+    } elseif ($_FILES['bukti_pembayaran']['error'] !== UPLOAD_ERR_OK) {
+        $error = 'Gagal mengunggah gambar bukti pembayaran.';
+    } elseif ($_FILES['bukti_pembayaran']['size'] > 2 * 1024 * 1024) {
+        $error = 'Ukuran gambar bukti pembayaran maksimal 2 MB.';
+    } else {
+        $ext = strtolower(pathinfo($_FILES['bukti_pembayaran']['name'], PATHINFO_EXTENSION));
+        if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+            $error = 'Format bukti pembayaran harus gambar JPG, PNG, atau WEBP.';
+        } else {
+            $dir_bukti = __DIR__ . '/../assets/images/bukti_pro/';
+            if (!is_dir($dir_bukti)) {
+                mkdir($dir_bukti, 0777, true);
+            }
+            $nama_bukti = 'bukti_pro_' . $id_user . '_' . time() . '.' . $ext;
+            if (!move_uploaded_file($_FILES['bukti_pembayaran']['tmp_name'], $dir_bukti . $nama_bukti)) {
+                $error = 'Gagal menyimpan file bukti pembayaran ke server.';
+            } else {
+                $nominal = (float) ($durasi * $harga_pro);
+                $catatan_db = $catatan === '' ? null : substr($catatan, 0, 255);
+                $stmt_pro = mysqli_prepare(
+                    $conn,
+                    "INSERT INTO langganan_petani (id_user, paket, durasi_bulan, nominal, metode_pembayaran, bukti_pembayaran, status_pembayaran, catatan)
+                     VALUES (?, 'pro', ?, ?, ?, ?, 'Menunggu Konfirmasi', ?)"
+                );
+                mysqli_stmt_bind_param($stmt_pro, 'iidsss', $id_user, $durasi, $nominal, $metode, $nama_bukti, $catatan_db);
+                if (mysqli_stmt_execute($stmt_pro)) {
+                    mysqli_stmt_close($stmt_pro);
+                    header('Location: profil_petani.php?pesan=pengajuan_pro_terkirim#paket-pro');
+                    exit;
+                }
+                $error = 'Gagal menyimpan data pengajuan Paket Pro.';
+                mysqli_stmt_close($stmt_pro);
+            }
+        }
+    }
+}
+
+// PROSES SIMPAN PROFIL PETANI
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['simpan_profil'])) {
     $token = (string) ($_POST['csrf_token'] ?? '');
     $nama = trim((string) ($_POST['nama'] ?? ''));
     $nama_kebun = trim((string) ($_POST['nama_kebun'] ?? ''));
     $kontak = trim((string) ($_POST['kontak'] ?? ''));
     $alamat_kebun = trim((string) ($_POST['alamat_kebun'] ?? ''));
-    $ajukan_mitra = isset($_POST['ajukan_mitra']) && $_POST['ajukan_mitra'] === '1';
+    $foto_baru = $profil['foto_profil'] ?? null;
 
     if (!hash_equals($_SESSION['csrf_token'], $token)) {
         $error = 'Sesi formulir tidak valid. Muat ulang halaman lalu coba kembali.';
-    } elseif ($nama === '') {
-        $error = 'Nama lengkap wajib diisi.';
-    } elseif ($ajukan_mitra && ($nama_kebun === '' || $kontak === '' || $alamat_kebun === '')) {
-        $error = 'Untuk mengajukan diri sebagai Mitra Penjual, Nama Kebun, Kontak, dan Alamat Kebun wajib diisi lengkap.';
+    } elseif ($nama === '' || $nama_kebun === '' || $kontak === '' || $alamat_kebun === '') {
+        $error = 'Nama lengkap, nama kebun, kontak, dan alamat kebun wajib diisi lengkap.';
     } else {
-        $stmt_cek = mysqli_prepare($conn, 'SELECT status_akun FROM users WHERE id_user = ?');
-        mysqli_stmt_bind_param($stmt_cek, 'i', $id_user);
-        mysqli_stmt_execute($stmt_cek);
-        $res_cek = mysqli_stmt_get_result($stmt_cek);
-        $row_cek = mysqli_fetch_assoc($res_cek);
-        mysqli_stmt_close($stmt_cek);
-
-        $status_baru = $row_cek['status_akun'] ?? 'pribadi';
-        if ($ajukan_mitra && $status_baru === 'pribadi') {
-            $status_baru = 'pending_mitra';
+        if (isset($_FILES['foto_profil']) && $_FILES['foto_profil']['error'] !== UPLOAD_ERR_NO_FILE) {
+            if ($_FILES['foto_profil']['error'] !== UPLOAD_ERR_OK) {
+                $error = 'Gagal mengunggah foto profil.';
+            } elseif ($_FILES['foto_profil']['size'] > 2 * 1024 * 1024) {
+                $error = 'Ukuran foto profil maksimal 2 MB.';
+            } else {
+                $ext = strtolower(pathinfo($_FILES['foto_profil']['name'], PATHINFO_EXTENSION));
+                if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+                    $error = 'Format foto harus JPG, PNG, atau WEBP.';
+                } else {
+                    $dir_upload = __DIR__ . '/../assets/images/profil/';
+                    if (!is_dir($dir_upload)) {
+                        mkdir($dir_upload, 0777, true);
+                    }
+                    $nama_file = 'petani_' . $id_user . '_' . time() . '.' . $ext;
+                    if (move_uploaded_file($_FILES['foto_profil']['tmp_name'], $dir_upload . $nama_file)) {
+                        $foto_baru = $nama_file;
+                    } else {
+                        $error = 'Gagal menyimpan file foto ke server.';
+                    }
+                }
+            }
         }
 
-        $stmt = mysqli_prepare($conn, 'UPDATE users SET nama = ?, nama_kebun = ?, kontak = ?, alamat_kebun = ?, status_akun = ? WHERE id_user = ?');
-        $kebun_db = $nama_kebun === '' ? null : $nama_kebun;
-        $kontak_db = $kontak === '' ? null : $kontak;
-        $alamat_db = $alamat_kebun === '' ? null : $alamat_kebun;
-        mysqli_stmt_bind_param($stmt, 'sssssi', $nama, $kebun_db, $kontak_db, $alamat_db, $status_baru, $id_user);
+        if ($error === '') {
+            $stmt = mysqli_prepare($conn, 'UPDATE users SET nama = ?, nama_kebun = ?, kontak = ?, alamat_kebun = ?, foto_profil = ? WHERE id_user = ?');
+            mysqli_stmt_bind_param($stmt, 'sssssi', $nama, $nama_kebun, $kontak, $alamat_kebun, $foto_baru, $id_user);
 
-        if (mysqli_stmt_execute($stmt)) {
-            $_SESSION['nama'] = $nama;
-            $notice = $ajukan_mitra
-                ? 'Profil diperbarui dan pengajuan Mitra Penjual telah dikirim untuk diverifikasi Admin.'
-                : 'Profil petani berhasil diperbarui.';
-        } else {
-            $error = 'Gagal menyimpan perubahan profil.';
+            if (mysqli_stmt_execute($stmt)) {
+                $_SESSION['nama'] = $nama;
+                $profil['nama'] = $nama;
+                $profil['nama_kebun'] = $nama_kebun;
+                $profil['kontak'] = $kontak;
+                $profil['alamat_kebun'] = $alamat_kebun;
+                $profil['foto_profil'] = $foto_baru;
+                $notice = 'Profil petani dan data kebun berhasil diperbarui.';
+            } else {
+                $error = 'Gagal menyimpan perubahan profil.';
+            }
+            mysqli_stmt_close($stmt);
         }
-        mysqli_stmt_close($stmt);
     }
 }
 
-$stmt_user = mysqli_prepare($conn, 'SELECT nama, username, nama_kebun, kontak, alamat_kebun, status_akun FROM users WHERE id_user = ?');
-mysqli_stmt_bind_param($stmt_user, 'i', $id_user);
-mysqli_stmt_execute($stmt_user);
-$profil = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt_user));
-mysqli_stmt_close($stmt_user);
+$riwayat_langganan = mysqli_query(
+    $conn,
+    "SELECT id_langganan, durasi_bulan, nominal, metode_pembayaran, bukti_pembayaran, status_pembayaran, catatan, dibuat_pada, disetujui_pada
+     FROM langganan_petani
+     WHERE id_user = $id_user
+     ORDER BY id_langganan DESC
+     LIMIT 5"
+);
+$pengajuan_pending = null;
+$riwayat_rows = [];
+if ($riwayat_langganan) {
+    while ($rl = mysqli_fetch_assoc($riwayat_langganan)) {
+        $riwayat_rows[] = $rl;
+        if ($rl['status_pembayaran'] === 'Menunggu Konfirmasi' && $pengajuan_pending === null) {
+            $pengajuan_pending = $rl;
+        }
+    }
+}
 
-$label_status = [
-    'pribadi' => 'Petani Rumahan / Pribadi (Catatan Budidaya)',
-    'pending_mitra' => 'Menunggu Verifikasi Admin (Calon Mitra Penjual)',
-    'mitra_aktif' => 'Mitra Penjual Terverifikasi (Aktif di Katalog)',
-];
+$inisial = strtoupper(substr($profil['nama_kebun'] ?: $profil['nama'], 0, 1));
+$status_akun = $profil['status_akun'] ?? 'pending_mitra';
+$is_aktif = ($status_akun === 'mitra_aktif');
+$is_beku  = ($status_akun === 'beku_jualan');
+
+$paket_langganan = $profil['paket_langganan'] ?? 'gratis';
+$pro_berlaku = $profil['pro_berlaku_hingga'] ?? null;
+$is_pro = ($paket_langganan === 'pro' && (empty($pro_berlaku) || $pro_berlaku >= date('Y-m-d')));
+
+if ($is_aktif) {
+    $badge_class = 'is-complete';
+    $badge_label = '✓ Mitra Penjual Terverifikasi';
+} elseif ($is_beku) {
+    $badge_class = 'is-unavailable';
+    $badge_label = '⛔ Jualan Kebun Dibekukan Sementara';
+} else {
+    $badge_class = 'is-processing';
+    $badge_label = '⏳ Menunggu Verifikasi Admin';
+}
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -94,11 +203,17 @@ $label_status = [
     <main class="page-content">
         <section class="dashboard-intro">
             <div>
-                <span class="eyebrow">Identitas Pengguna</span>
+                <span class="eyebrow">Identitas Mitra &amp; Paket Langganan</span>
                 <h1>Profil petani &amp; kebun</h1>
-                <p>Kelola data kebun Anda atau ajukan verifikasi untuk mulai menjual hasil panen ke katalog pelanggan.</p>
+                <p>Informasi kebun ini akan ditampilkan kepada pelanggan di katalog hasil panen.</p>
             </div>
         </section>
+
+        <?php if ($is_beku): ?>
+            <p class="form-message is-error" role="alert">
+                Akses jualan kebun Anda sedang dibekukan sementara akibat komplain tertunda/melewati batas SLA. Silakan tanggapi komplain di menu <a href="pesanan.php">Pesanan &amp; Komplain</a> lalu hubungi Admin untuk mengaktifkan kembali.
+            </p>
+        <?php endif; ?>
 
         <?php if ($error): ?>
             <p class="form-message is-error" role="alert"><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8'); ?></p>
@@ -106,30 +221,167 @@ $label_status = [
             <p class="form-message is-success" role="status"><?= htmlspecialchars($notice, ENT_QUOTES, 'UTF-8'); ?></p>
         <?php endif; ?>
 
-        <form method="post" class="dashboard-panel customer-profile-form">
-            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
-            <div style="grid-column: 1 / -1; margin-bottom: 4px;">
-                <p>Username: <strong>@<?= htmlspecialchars($profil['username'], ENT_QUOTES, 'UTF-8'); ?></strong> · Status: <strong><?= htmlspecialchars($label_status[$profil['status_akun']] ?? $profil['status_akun'], ENT_QUOTES, 'UTF-8'); ?></strong></p>
+        <!-- KARTU PAKET FREEMIUM / LANGGANAN PRO PETANI -->
+        <article id="paket-pro" class="dashboard-panel" style="margin-bottom:20px; border-left:4px solid <?= $is_pro ? '#f59e0b' : '#1f6f43'; ?>;">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:20px;">
+                <div style="flex:1; min-width:260px;">
+                    <span class="eyebrow"><?= $is_pro ? '★ PAKET AKTIF: MITRA PRO' : 'PAKET SAAT INI: GRATIS (STARTER)'; ?></span>
+                    <h2 style="margin:4px 0 8px 0;">
+                        <?= $is_pro ? 'Terverifikasi Unggul (Pro)' : 'Paket Budidaya Dasar (Gratis)'; ?>
+                    </h2>
+                    <?php if ($is_pro): ?>
+                        <p style="margin:0 0 8px 0; color:#1f6f43; font-weight:600;">
+                            Masa aktif Pro berlaku hingga: <?= $pro_berlaku ? date('d/m/Y', strtotime($pro_berlaku)) : 'Aktif'; ?>
+                        </p>
+                        <ul style="margin:0; padding-left:18px; color:#334155;">
+                            <li>Instalasi hidroponik <strong>tanpa batas</strong> (unlimited)</li>
+                            <li>Ekspor <strong>Laporan Budidaya &amp; Penjualan Bulanan (PDF/Print)</strong></li>
+                            <li>Badge <strong>★ Terverifikasi Unggul</strong> &amp; posisi teratas di katalog pelanggan</li>
+                        </ul>
+                        <div style="margin-top:12px;">
+                            <a href="laporan_bulanan.php" class="form-submit" style="display:inline-block; text-decoration:none;">Buka &amp; Cetak Laporan Bulanan (PDF)</a>
+                        </div>
+                    <?php else: ?>
+                        <p style="margin:0 0 8px 0; color:#334155;">
+                            Anda menggunakan paket gratis (maksimal <strong><?= $batas_gratis; ?> instalasi</strong>). Upgrade ke <strong>Paket Pro (Rp <?= number_format($harga_pro, 0, ',', '.'); ?> / bulan)</strong> untuk membuka:
+                        </p>
+                        <ul style="margin:0; padding-left:18px; color:#334155;">
+                            <li>Instalasi hidroponik <strong>lebih dari <?= $batas_gratis; ?> unit (Unlimited)</strong></li>
+                            <li>Ekspor otomatis <strong>Laporan Bulanan PDF</strong> (budidaya, panen, &amp; penjualan)</li>
+                            <li>Label <strong>★ Terverifikasi Unggul</strong> dan prioritas urutan teratas di katalog pelanggan</li>
+                        </ul>
+                    <?php endif; ?>
+                </div>
+
+                <!-- FORMULIR PENGAJUAN / PERPANJANGAN PAKET PRO -->
+                <div style="flex:1; min-width:300px; max-width:430px; padding:16px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:12px;">
+                    <?php if ($pengajuan_pending): ?>
+                        <span class="table-status is-processing" style="margin-bottom:8px; display:inline-block;">⏳ Menunggu Konfirmasi Admin</span>
+                        <h3 style="margin:4px 0 6px 0; font-size:16px;">Pengajuan Upgrade Pro Sedang Diproses</h3>
+                        <p style="margin:0 0 8px 0; font-size:13px; color:#475569; line-height:1.5;">
+                            Durasi: <strong><?= (int) $pengajuan_pending['durasi_bulan']; ?> Bulan</strong> · Nominal: <strong>Rp <?= number_format((float) $pengajuan_pending['nominal'], 0, ',', '.'); ?></strong><br>
+                            Metode: <?= htmlspecialchars((string) $pengajuan_pending['metode_pembayaran'], ENT_QUOTES, 'UTF-8'); ?> · Diajukan <?= date('d/m/Y H:i', strtotime($pengajuan_pending['dibuat_pada'])); ?>
+                        </p>
+                        <?php if (!empty($pengajuan_pending['bukti_pembayaran'])): ?>
+                            <a href="../assets/images/bukti_pro/<?= htmlspecialchars($pengajuan_pending['bukti_pembayaran'], ENT_QUOTES, 'UTF-8'); ?>" target="_blank" style="font-size:13px; font-weight:600; color:#1f6f43;">
+                                🖼️ Lihat Gambar Bukti Transfer
+                            </a>
+                        <?php endif; ?>
+                    <?php else: ?>
+                        <h3 style="margin:0 0 8px 0; font-size:16px; color:#1e293b;">
+                            <?= $is_pro ? 'Perpanjang Masa Aktif Pro' : 'Ajukan Upgrade ke Paket Pro'; ?>
+                        </h3>
+                        <form method="post" enctype="multipart/form-data" style="display:grid; gap:10px;">
+                            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
+                            <label style="font-size:13px;">Durasi Langganan
+                                <select name="durasi_bulan" required>
+                                    <option value="1">1 Bulan — Rp <?= number_format($harga_pro * 1, 0, ',', '.'); ?></option>
+                                    <option value="3">3 Bulan — Rp <?= number_format($harga_pro * 3, 0, ',', '.'); ?></option>
+                                    <option value="6">6 Bulan — Rp <?= number_format($harga_pro * 6, 0, ',', '.'); ?></option>
+                                    <option value="12">12 Bulan — Rp <?= number_format($harga_pro * 12, 0, ',', '.'); ?></option>
+                                </select>
+                            </label>
+                            <label style="font-size:13px;">Metode Pembayaran
+                                <select name="metode_pembayaran" required>
+                                    <option value="">-- Pilih Metode --</option>
+                                    <option value="Transfer Bank (BCA / BRI / BSI)">Transfer Bank (BCA / BRI / BSI)</option>
+                                    <option value="QRIS HydroLog">QRIS HydroLog</option>
+                                    <option value="E-Wallet (DANA / GoPay / ShopeePay)">E-Wallet (DANA / GoPay / ShopeePay)</option>
+                                </select>
+                            </label>
+                            <label style="font-size:13px;">Upload Gambar Bukti Transfer (JPG/PNG/WEBP, maks 2MB)
+                                <input type="file" name="bukti_pembayaran" accept="image/png,image/jpeg,image/webp" required>
+                            </label>
+                            <label style="font-size:13px;">Catatan Tambahan (Opsional)
+                                <input type="text" name="catatan" maxlength="255" placeholder="Contoh: Transfer a.n. Tirta">
+                            </label>
+                            <button type="submit" name="ajukan_pro" value="1" class="form-submit" style="background:#b45309;">
+                                <?= $is_pro ? 'Ajukan Perpanjangan Pro' : 'Kirim Pengajuan Upgrade Pro'; ?>
+                            </button>
+                        </form>
+                    <?php endif; ?>
+                </div>
             </div>
+
+            <?php if (!empty($riwayat_rows)): ?>
+                <div style="margin-top:16px; padding-top:14px; border-top:1px solid #e2e8f0;">
+                    <strong style="font-size:13px; color:#334155; display:block; margin-bottom:8px;">Riwayat Pengajuan Paket Pro</strong>
+                    <div class="data-table-wrap">
+                        <table class="data-table data-table-compact">
+                            <thead>
+                                <tr>
+                                    <th>Tanggal</th>
+                                    <th>Durasi</th>
+                                    <th>Nominal</th>
+                                    <th>Metode</th>
+                                    <th>Bukti Bayar</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($riwayat_rows as $rl): ?>
+                                    <tr>
+                                        <td><?= date('d/m/Y H:i', strtotime($rl['dibuat_pada'])); ?></td>
+                                        <td><?= (int) $rl['durasi_bulan']; ?> Bulan</td>
+                                        <td>Rp <?= number_format((float) $rl['nominal'], 0, ',', '.'); ?></td>
+                                        <td><?= htmlspecialchars((string) $rl['metode_pembayaran'], ENT_QUOTES, 'UTF-8'); ?></td>
+                                        <td>
+                                            <?php if (!empty($rl['bukti_pembayaran'])): ?>
+                                                <a href="../assets/images/bukti_pro/<?= htmlspecialchars($rl['bukti_pembayaran'], ENT_QUOTES, 'UTF-8'); ?>" target="_blank">Lihat Gambar</a>
+                                            <?php else: ?>
+                                                —
+                                            <?php endif; ?>
+                                        </td>
+                                        <td><span class="status-badge"><?= htmlspecialchars($rl['status_pembayaran'], ENT_QUOTES, 'UTF-8'); ?></span></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            <?php endif; ?>
+        </article>
+
+        <form method="post" enctype="multipart/form-data" class="dashboard-panel customer-profile-form">
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
+            
+            <div style="grid-column: 1 / -1; display:flex; align-items:center; gap:18px; padding-bottom:16px; border-bottom:1px solid #e5ece8; margin-bottom:8px;">
+                <?php if (!empty($profil['foto_profil'])): ?>
+                    <img src="../assets/images/profil/<?= htmlspecialchars($profil['foto_profil'], ENT_QUOTES, 'UTF-8'); ?>" alt="Foto Kebun" style="width:76px; height:76px; border-radius:50%; object-fit:cover; border:3px solid #1f6f43;">
+                <?php else: ?>
+                    <div style="width:76px; height:76px; border-radius:50%; background:#1f6f43; color:#fff; display:flex; align-items:center; justify-content:center; font-size:28px; font-weight:700; flex-shrink:0;">
+                        <?= htmlspecialchars($inisial, ENT_QUOTES, 'UTF-8'); ?>
+                    </div>
+                <?php endif; ?>
+                <div>
+                    <h2 style="margin:0 0 4px 0;">
+                        <?= htmlspecialchars($profil['nama_kebun'] ?: $profil['nama'], ENT_QUOTES, 'UTF-8'); ?>
+                        <?php if ($is_pro): ?>
+                            <span style="display:inline-block; margin-left:6px; padding:2px 10px; font-size:12px; border-radius:999px; background:#fef3c7; color:#92400e; border:1px solid #f59e0b;">★ Terverifikasi Unggul</span>
+                        <?php endif; ?>
+                    </h2>
+                    <p style="margin:0 0 6px 0; color:#5a6b61;">@<?= htmlspecialchars($profil['username'], ENT_QUOTES, 'UTF-8'); ?></p>
+                    <span class="table-status <?= htmlspecialchars($badge_class, ENT_QUOTES, 'UTF-8'); ?>">
+                        <?= htmlspecialchars($badge_label, ENT_QUOTES, 'UTF-8'); ?>
+                    </span>
+                </div>
+            </div>
+
+            <label>Foto Profil / Logo Kebun (Opsional, maks 2MB)
+                <input type="file" name="foto_profil" accept="image/png,image/jpeg,image/webp">
+            </label>
             <label>Nama Lengkap Petani
                 <input type="text" name="nama" maxlength="100" required value="<?= htmlspecialchars($profil['nama'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
             </label>
-            <label>Nama Kebun (Wajib jika ingin berjualan)
-                <input type="text" name="nama_kebun" maxlength="150" placeholder="Contoh: Kebun Hidroponik Bandung Asri" value="<?= htmlspecialchars($profil['nama_kebun'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
+            <label>Nama Kebun
+                <input type="text" name="nama_kebun" maxlength="150" required placeholder="Contoh: Kebun Hidroponik Bandung Asri" value="<?= htmlspecialchars($profil['nama_kebun'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
             </label>
             <label>Nomor Kontak / WhatsApp
-                <input type="text" name="kontak" maxlength="50" placeholder="Contoh: 081234567890" value="<?= htmlspecialchars($profil['kontak'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
+                <input type="text" name="kontak" maxlength="50" required placeholder="Contoh: 081234567890" value="<?= htmlspecialchars($profil['kontak'] ?? '', ENT_QUOTES, 'UTF-8'); ?>">
             </label>
             <label class="customer-profile-address">Alamat Lokasi Kebun
-                <textarea name="alamat_kebun" rows="3" placeholder="Alamat kebun produksi"><?= htmlspecialchars($profil['alamat_kebun'] ?? '', ENT_QUOTES, 'UTF-8'); ?></textarea>
+                <textarea name="alamat_kebun" rows="3" required placeholder="Alamat kebun produksi"><?= htmlspecialchars($profil['alamat_kebun'] ?? '', ENT_QUOTES, 'UTF-8'); ?></textarea>
             </label>
-
-            <?php if ($profil['status_akun'] === 'pribadi'): ?>
-                <label class="customer-profile-address" style="display:flex; flex-direction:row; align-items:center; gap:10px;">
-                    <input type="checkbox" name="ajukan_mitra" value="1" style="width:auto;">
-                    <span><strong>Ajukan verifikasi sebagai Mitra Penjual</strong> (agar hasil panen saya dapat dijual di katalog pelanggan)</span>
-                </label>
-            <?php endif; ?>
 
             <button class="form-submit" type="submit" name="simpan_profil" value="1">Simpan Profil</button>
         </form>

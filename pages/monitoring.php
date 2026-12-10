@@ -3,57 +3,134 @@ require_once '../auth/role_guard.php';
 require_roles(['admin', 'petani'], '../auth/login.php', 'pelanggan.php');
 require '../config/koneksi.php';
 
-// 1. PROSES TAMBAH DATA (CREATE)
-if (isset($_POST['tambah'])) {
-    $id_batch  = (int) $_POST['id_batch'];
-    $tanggal   = mysqli_real_escape_string($conn, $_POST['tanggal']);
-    $ph        = (float) $_POST['ph'];
-    $ppm       = (int) $_POST['ppm'];
-    $suhu_air  = (float) $_POST['suhu_air'];
-    $catatan   = mysqli_real_escape_string($conn, $_POST['catatan']);
+if (empty($_SESSION['csrf_token'])) {
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+}
 
-    $query_tambah = "INSERT INTO monitoring_nutrisi (tanggal, ph, ppm, suhu_air, catatan, id_batch) 
-                     VALUES ('$tanggal', '$ph', '$ppm', '$suhu_air', '$catatan', '$id_batch')";
+$is_admin = ($_SESSION['role'] ?? '') === 'admin';
+$id_user_login = (int) ($_SESSION['id_user'] ?? 0);
 
-    if (mysqli_query($conn, $query_tambah)) {
-        header("Location: monitoring.php?pesan=berhasil_tambah");
-        exit;
-    } else {
-        $error = "Gagal menyimpan data monitoring: " . mysqli_error($conn);
+$error = '';
+$notice = '';
+if (isset($_GET['pesan'])) {
+    if ($_GET['pesan'] === 'berhasil_tambah') {
+        $notice = 'Log monitoring nutrisi berhasil disimpan!';
+    } elseif ($_GET['pesan'] === 'berhasil_hapus') {
+        $notice = 'Log monitoring berhasil dihapus!';
     }
 }
 
-// 2. PROSES HAPUS DATA MONITORING (DELETE)
-if (isset($_GET['hapus'])) {
-    $id_hapus = (int) $_GET['hapus'];
-    try {
-        mysqli_query($conn, "DELETE FROM monitoring_nutrisi WHERE id_monitoring = '$id_hapus'");
-        header("Location: monitoring.php?pesan=berhasil_hapus");
-        exit;
-    } catch (mysqli_sql_exception $e) {
-        $error = "Data monitoring gagal dihapus: " . $e->getMessage();
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $token = (string) ($_POST['csrf_token'] ?? '');
+    if (!hash_equals($_SESSION['csrf_token'], $token)) {
+        $error = 'Sesi formulir tidak valid. Muat ulang halaman lalu coba kembali.';
+    } elseif (isset($_POST['tambah'])) {
+        $id_batch = (int) ($_POST['id_batch'] ?? 0);
+        $tanggal  = trim((string) ($_POST['tanggal'] ?? ''));
+        $ph       = (float) ($_POST['ph'] ?? 0);
+        $ppm      = (int) ($_POST['ppm'] ?? 0);
+        $suhu_air = (float) ($_POST['suhu_air'] ?? 0);
+        $catatan  = trim((string) ($_POST['catatan'] ?? ''));
+
+        if ($id_batch < 1 || $tanggal === '' || $ph < 0 || $ph > 14 || $ppm < 0) {
+            $error = 'Lengkapi data monitoring dengan nilai yang valid.';
+        } else {
+            if ($is_admin) {
+                $stmt_b = mysqli_prepare($conn, 'SELECT id_batch FROM batch_tanam WHERE id_batch = ?');
+                mysqli_stmt_bind_param($stmt_b, 'i', $id_batch);
+            } else {
+                $stmt_b = mysqli_prepare(
+                    $conn,
+                    'SELECT b.id_batch FROM batch_tanam b
+                     JOIN instalasi i ON i.id_instalasi = b.id_instalasi
+                     WHERE b.id_batch = ? AND i.id_user = ?'
+                );
+                mysqli_stmt_bind_param($stmt_b, 'ii', $id_batch, $id_user_login);
+            }
+            mysqli_stmt_execute($stmt_b);
+            mysqli_stmt_store_result($stmt_b);
+            $valid_batch = mysqli_stmt_num_rows($stmt_b) === 1;
+            mysqli_stmt_close($stmt_b);
+
+            if (!$valid_batch) {
+                $error = 'Batch tanam tidak ditemukan atau bukan milik kebun Anda.';
+            } else {
+                $stmt_ins = mysqli_prepare(
+                    $conn,
+                    'INSERT INTO monitoring_nutrisi (tanggal, ph, ppm, suhu_air, catatan, id_batch) VALUES (?, ?, ?, ?, ?, ?)'
+                );
+                $catatan_db = $catatan === '' ? null : $catatan;
+                mysqli_stmt_bind_param($stmt_ins, 'sdidsi', $tanggal, $ph, $ppm, $suhu_air, $catatan_db, $id_batch);
+
+                if (mysqli_stmt_execute($stmt_ins)) {
+                    mysqli_stmt_close($stmt_ins);
+                    header('Location: monitoring.php?pesan=berhasil_tambah');
+                    exit;
+                }
+                $error = 'Gagal menyimpan data monitoring: ' . mysqli_error($conn);
+                mysqli_stmt_close($stmt_ins);
+            }
+        }
+    } elseif (isset($_POST['hapus_monitoring'])) {
+        $id_hapus = (int) ($_POST['id_monitoring'] ?? 0);
+        if ($id_hapus < 1) {
+            $error = 'Data monitoring tidak valid.';
+        } else {
+            try {
+                if ($is_admin) {
+                    $stmt_del = mysqli_prepare($conn, 'DELETE FROM monitoring_nutrisi WHERE id_monitoring = ?');
+                    mysqli_stmt_bind_param($stmt_del, 'i', $id_hapus);
+                } else {
+                    $stmt_del = mysqli_prepare(
+                        $conn,
+                        'DELETE m FROM monitoring_nutrisi m
+                         JOIN batch_tanam b ON b.id_batch = m.id_batch
+                         JOIN instalasi i ON i.id_instalasi = b.id_instalasi
+                         WHERE m.id_monitoring = ? AND i.id_user = ?'
+                    );
+                    mysqli_stmt_bind_param($stmt_del, 'ii', $id_hapus, $id_user_login);
+                }
+                if (mysqli_stmt_execute($stmt_del)) {
+                    mysqli_stmt_close($stmt_del);
+                    header('Location: monitoring.php?pesan=berhasil_hapus');
+                    exit;
+                }
+                $error = 'Data monitoring gagal dihapus: ' . mysqli_error($conn);
+                mysqli_stmt_close($stmt_del);
+            } catch (mysqli_sql_exception $e) {
+                $error = 'Data monitoring gagal dihapus: ' . $e->getMessage();
+            }
+        }
     }
 }
 
-// 3. AMBIL DAFTAR BATCH AKTIF UNTUK DROPDOWN
-$result_batch = mysqli_query($conn, "SELECT batch_tanam.id_batch, tanaman.nama_tanaman, instalasi.nama_instalasi,
-                                            tanaman.ph_min, tanaman.ph_max, tanaman.ppm_min, tanaman.ppm_max
-                                     FROM batch_tanam 
-                                     JOIN tanaman ON batch_tanam.id_tanaman = tanaman.id_tanaman 
-                                     JOIN instalasi ON batch_tanam.id_instalasi = instalasi.id_instalasi 
-                                     WHERE batch_tanam.status != 'Selesai'
-                                     ORDER BY batch_tanam.id_batch DESC");
+$owner_cond = $is_admin ? '' : " AND instalasi.id_user = $id_user_login";
+$owner_where = $is_admin ? '' : " WHERE i.id_user = $id_user_login";
 
-// 4. AMBIL DATA MONITORING (JOIN batch_tanam, tanaman, instalasi)
-$result_monitoring = mysqli_query($conn, "SELECT m.*, b.id_batch, t.nama_tanaman, t.ph_min, t.ph_max, t.ppm_min, t.ppm_max, 
-                                                 i.nama_instalasi
-                                          FROM monitoring_nutrisi m
-                                          JOIN batch_tanam b ON m.id_batch = b.id_batch
-                                          JOIN tanaman t ON b.id_tanaman = t.id_tanaman
-                                          JOIN instalasi i ON b.id_instalasi = i.id_instalasi
-                                          ORDER BY m.tanggal DESC");
+$result_batch = mysqli_query(
+    $conn,
+    "SELECT batch_tanam.id_batch, tanaman.nama_tanaman, instalasi.nama_instalasi,
+            tanaman.ph_min, tanaman.ph_max, tanaman.ppm_min, tanaman.ppm_max
+     FROM batch_tanam
+     JOIN tanaman ON batch_tanam.id_tanaman = tanaman.id_tanaman
+     JOIN instalasi ON batch_tanam.id_instalasi = instalasi.id_instalasi
+     WHERE batch_tanam.status != 'Selesai'$owner_cond
+     ORDER BY batch_tanam.id_batch DESC"
+);
+
+$result_monitoring = mysqli_query(
+    $conn,
+    "SELECT m.*, b.id_batch, t.nama_tanaman, t.ph_min, t.ph_max, t.ppm_min, t.ppm_max,
+            i.nama_instalasi, COALESCE(u.nama_kebun, u.nama, 'Kebun Utama') AS nama_kebun
+     FROM monitoring_nutrisi m
+     JOIN batch_tanam b ON m.id_batch = b.id_batch
+     JOIN tanaman t ON b.id_tanaman = t.id_tanaman
+     JOIN instalasi i ON b.id_instalasi = i.id_instalasi
+     LEFT JOIN users u ON u.id_user = i.id_user
+     $owner_where
+     ORDER BY m.tanggal DESC, m.id_monitoring DESC"
+);
 ?>
-
 <!DOCTYPE html>
 <html lang="id">
 <head>
@@ -80,28 +157,23 @@ $result_monitoring = mysqli_query($conn, "SELECT m.*, b.id_batch, t.nama_tanaman
     <h1>Monitoring Nutrisi &amp; Lingkungan Harian</h1>
     <p>Catat kondisi air dan pastikan parameter nutrisi tetap sesuai kebutuhan tanaman.</p>
 
-    <?php if (isset($_GET['pesan'])): ?>
-        <p style="color: green;">
-            <?php
-            if ($_GET['pesan'] == 'berhasil_tambah') echo "Log monitoring nutrisi berhasil disimpan!";
-            elseif ($_GET['pesan'] == 'berhasil_hapus') echo "Log monitoring berhasil dihapus!";
-            ?>
-        </p>
+    <?php if ($notice): ?>
+        <p class="form-message is-success" role="status"><?= htmlspecialchars($notice, ENT_QUOTES, 'UTF-8'); ?></p>
     <?php endif; ?>
 
-    <?php if (isset($error)): ?>
-        <p style="color: red;"><?= $error; ?></p>
+    <?php if ($error): ?>
+        <p class="form-message is-error" role="alert"><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8'); ?></p>
     <?php endif; ?>
 
-    <!-- FORM INPUT MONITORING HARIAN -->
     <h3>Catat Pengecekan Harian</h3>
     <form method="POST" action="monitoring.php">
+        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
         <label>Pilih Batch Tanam:</label><br>
         <select name="id_batch" required>
             <option value="">-- Pilih Batch --</option>
             <?php while ($b = mysqli_fetch_assoc($result_batch)): ?>
-                <option value="<?= $b['id_batch']; ?>">
-                    Batch #<?= $b['id_batch']; ?> - <?= htmlspecialchars($b['nama_tanaman']); ?> (<?= htmlspecialchars($b['nama_instalasi']); ?> | Ideal: pH <?= $b['ph_min']; ?>-<?= $b['ph_max']; ?>, PPM <?= $b['ppm_min']; ?>-<?= $b['ppm_max']; ?>)
+                <option value="<?= (int) $b['id_batch']; ?>">
+                    Batch #<?= (int) $b['id_batch']; ?> - <?= htmlspecialchars($b['nama_tanaman'], ENT_QUOTES, 'UTF-8'); ?> (<?= htmlspecialchars($b['nama_instalasi'], ENT_QUOTES, 'UTF-8'); ?> | Ideal: pH <?= htmlspecialchars((string) $b['ph_min'], ENT_QUOTES, 'UTF-8'); ?>-<?= htmlspecialchars((string) $b['ph_max'], ENT_QUOTES, 'UTF-8'); ?>, PPM <?= htmlspecialchars((string) $b['ppm_min'], ENT_QUOTES, 'UTF-8'); ?>-<?= htmlspecialchars((string) $b['ppm_max'], ENT_QUOTES, 'UTF-8'); ?>)
                 </option>
             <?php endwhile; ?>
         </select><br><br>
@@ -121,19 +193,19 @@ $result_monitoring = mysqli_query($conn, "SELECT m.*, b.id_batch, t.nama_tanaman
         <label>Catatan Kondisi:</label><br>
         <input type="text" name="catatan" placeholder="Contoh: Air jernih, akar sehat"><br><br>
 
-        <button type="submit" name="tambah">Simpan Log Monitoring</button>
+        <button type="submit" name="tambah" value="1">Simpan Log Monitoring</button>
     </form>
 
     <hr>
 
-    <!-- TABEL RIWAYAT MONITORING -->
     <h3>Riwayat Pengecekan Nutrisi</h3>
     <div class="data-table-wrap">
     <table class="data-table data-table-wide data-table-monitoring">
         <thead>
             <tr>
                 <th>Waktu Cek</th>
-                <th>Batch & Tanaman</th>
+                <?php if ($is_admin): ?><th>Kebun Mitra</th><?php endif; ?>
+                <th>Batch &amp; Tanaman</th>
                 <th>pH Ukur (Ideal)</th>
                 <th>PPM Ukur (Ideal)</th>
                 <th>Suhu Air</th>
@@ -143,17 +215,18 @@ $result_monitoring = mysqli_query($conn, "SELECT m.*, b.id_batch, t.nama_tanaman
             </tr>
         </thead>
         <tbody>
-            <?php while ($row = mysqli_fetch_assoc($result_monitoring)): 
+            <?php while ($row = mysqli_fetch_assoc($result_monitoring)):
                 $ph_ok  = ($row['ph'] >= $row['ph_min'] && $row['ph'] <= $row['ph_max']);
                 $ppm_ok = ($row['ppm'] >= $row['ppm_min'] && $row['ppm'] <= $row['ppm_max']);
                 $ideal  = ($ph_ok && $ppm_ok);
             ?>
             <tr>
-                <td><?= $row['tanggal']; ?></td>
-                <td>#<?= $row['id_batch']; ?> - <?= htmlspecialchars($row['nama_tanaman']); ?> (<?= htmlspecialchars($row['nama_instalasi']); ?>)</td>
-                <td><?= $row['ph']; ?> <small>(<?= $row['ph_min']; ?>-<?= $row['ph_max']; ?>)</small></td>
-                <td><?= $row['ppm']; ?> ppm <small>(<?= $row['ppm_min']; ?>-<?= $row['ppm_max']; ?>)</small></td>
-                <td><?= $row['suhu_air']; ?> °C</td>
+                <td><?= htmlspecialchars((string) $row['tanggal'], ENT_QUOTES, 'UTF-8'); ?></td>
+                <?php if ($is_admin): ?><td><strong><?= htmlspecialchars($row['nama_kebun'], ENT_QUOTES, 'UTF-8'); ?></strong></td><?php endif; ?>
+                <td>#<?= (int) $row['id_batch']; ?> - <?= htmlspecialchars($row['nama_tanaman'], ENT_QUOTES, 'UTF-8'); ?> (<?= htmlspecialchars($row['nama_instalasi'], ENT_QUOTES, 'UTF-8'); ?>)</td>
+                <td><?= htmlspecialchars((string) $row['ph'], ENT_QUOTES, 'UTF-8'); ?> <small>(<?= htmlspecialchars((string) $row['ph_min'], ENT_QUOTES, 'UTF-8'); ?>-<?= htmlspecialchars((string) $row['ph_max'], ENT_QUOTES, 'UTF-8'); ?>)</small></td>
+                <td><?= htmlspecialchars((string) $row['ppm'], ENT_QUOTES, 'UTF-8'); ?> ppm <small>(<?= htmlspecialchars((string) $row['ppm_min'], ENT_QUOTES, 'UTF-8'); ?>-<?= htmlspecialchars((string) $row['ppm_max'], ENT_QUOTES, 'UTF-8'); ?>)</small></td>
+                <td><?= htmlspecialchars((string) $row['suhu_air'], ENT_QUOTES, 'UTF-8'); ?> °C</td>
                 <td>
                     <?php if ($ideal): ?>
                         <span class="table-status is-complete">IDEAL</span>
@@ -161,9 +234,13 @@ $result_monitoring = mysqli_query($conn, "SELECT m.*, b.id_batch, t.nama_tanaman
                         <span class="table-status is-warning">PERLU PENYESUAIAN</span>
                     <?php endif; ?>
                 </td>
-                <td><?= htmlspecialchars($row['catatan']); ?></td>
+                <td><?= htmlspecialchars((string) ($row['catatan'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></td>
                 <td>
-                    <a href="monitoring.php?hapus=<?= $row['id_monitoring']; ?>" onclick="return confirm('Yakin ingin menghapus log monitoring ini?');">Hapus</a>
+                    <form method="post" class="inline-action-form" onsubmit="return confirm('Yakin ingin menghapus log monitoring ini?');">
+                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
+                        <input type="hidden" name="id_monitoring" value="<?= (int) $row['id_monitoring']; ?>">
+                        <button type="submit" name="hapus_monitoring" value="1">Hapus</button>
+                    </form>
                 </td>
             </tr>
             <?php endwhile; ?>

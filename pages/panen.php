@@ -7,6 +7,10 @@ if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
 
+$is_admin = ($_SESSION['role'] ?? '') === 'admin';
+$id_user_login = (int) ($_SESSION['id_user'] ?? 0);
+$biaya_admin_kg = (float) BIAYA_ADMIN_PER_TRANSAKSI;
+
 $error = '';
 $notice = '';
 if (isset($_GET['pesan']) && $_GET['pesan'] === 'berhasil_tambah') {
@@ -31,17 +35,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             try {
                 mysqli_begin_transaction($conn);
-                $batch_statement = mysqli_prepare($conn, "SELECT id_batch FROM batch_tanam WHERE id_batch = ? AND status <> 'Selesai' FOR UPDATE");
-                if (!$batch_statement) {
-                    throw new RuntimeException(mysqli_error($conn));
+                if ($is_admin) {
+                    $batch_statement = mysqli_prepare($conn, "SELECT b.id_batch FROM batch_tanam b WHERE b.id_batch = ? AND b.status <> 'Selesai' FOR UPDATE");
+                    if (!$batch_statement) {
+                        throw new RuntimeException(mysqli_error($conn));
+                    }
+                    mysqli_stmt_bind_param($batch_statement, 'i', $id_batch);
+                } else {
+                    $batch_statement = mysqli_prepare(
+                        $conn,
+                        "SELECT b.id_batch
+                         FROM batch_tanam b
+                         JOIN instalasi i ON i.id_instalasi = b.id_instalasi
+                         WHERE b.id_batch = ? AND b.status <> 'Selesai' AND i.id_user = ?
+                         FOR UPDATE"
+                    );
+                    if (!$batch_statement) {
+                        throw new RuntimeException(mysqli_error($conn));
+                    }
+                    mysqli_stmt_bind_param($batch_statement, 'ii', $id_batch, $id_user_login);
                 }
-                mysqli_stmt_bind_param($batch_statement, 'i', $id_batch);
+
                 if (!mysqli_stmt_execute($batch_statement)) {
                     throw new RuntimeException(mysqli_stmt_error($batch_statement));
                 }
                 mysqli_stmt_store_result($batch_statement);
                 if (mysqli_stmt_num_rows($batch_statement) !== 1) {
-                    throw new DomainException('Batch tidak ditemukan atau sudah ditutup.');
+                    throw new DomainException('Batch tidak ditemukan, sudah ditutup, atau bukan milik kebun Anda.');
                 }
                 mysqli_stmt_close($batch_statement);
 
@@ -73,15 +93,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $error = 'Catatan panen tidak valid.';
         } else {
             try {
-                $delete_statement = mysqli_prepare($conn, 'DELETE FROM panen WHERE id_panen = ?');
-                if (!$delete_statement) {
-                    throw new RuntimeException(mysqli_error($conn));
+                if ($is_admin) {
+                    $delete_statement = mysqli_prepare($conn, 'DELETE FROM panen WHERE id_panen = ?');
+                    if (!$delete_statement) {
+                        throw new RuntimeException(mysqli_error($conn));
+                    }
+                    mysqli_stmt_bind_param($delete_statement, 'i', $id_panen);
+                } else {
+                    $delete_statement = mysqli_prepare(
+                        $conn,
+                        'DELETE p FROM panen p
+                         JOIN batch_tanam b ON b.id_batch = p.id_batch
+                         JOIN instalasi i ON i.id_instalasi = b.id_instalasi
+                         WHERE p.id_panen = ? AND i.id_user = ?'
+                    );
+                    if (!$delete_statement) {
+                        throw new RuntimeException(mysqli_error($conn));
+                    }
+                    mysqli_stmt_bind_param($delete_statement, 'ii', $id_panen, $id_user_login);
                 }
-                mysqli_stmt_bind_param($delete_statement, 'i', $id_panen);
+
                 if (!mysqli_stmt_execute($delete_statement)) {
                     throw new RuntimeException(mysqli_stmt_error($delete_statement));
                 } elseif (mysqli_stmt_affected_rows($delete_statement) === 0) {
-                    throw new DomainException('Catatan panen tidak ditemukan.');
+                    throw new DomainException('Catatan panen tidak ditemukan atau Anda tidak memiliki akses.');
                 }
                 mysqli_stmt_close($delete_statement);
                 header('Location: panen.php?pesan=berhasil_hapus');
@@ -96,22 +131,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
+$filter_owner_where = $is_admin ? '' : " AND i.id_user = $id_user_login";
 $batches = mysqli_query(
     $conn,
     "SELECT b.id_batch, t.nama_tanaman, i.nama_instalasi
      FROM batch_tanam b
      JOIN tanaman t ON t.id_tanaman = b.id_tanaman
      JOIN instalasi i ON i.id_instalasi = b.id_instalasi
-     WHERE b.status <> 'Selesai'
+     WHERE b.status <> 'Selesai'$filter_owner_where
      ORDER BY b.id_batch DESC"
 );
+
+$harvest_owner_where = $is_admin ? '' : " WHERE i.id_user = $id_user_login";
 $harvests = mysqli_query(
     $conn,
-    'SELECT p.id_panen, p.tgl_panen, p.berat_kg, p.grade, p.harga_per_kg, b.id_batch, t.nama_tanaman
+    "SELECT p.id_panen, p.tgl_panen, p.berat_kg, p.grade, p.harga_per_kg, b.id_batch, t.nama_tanaman
      FROM panen p
      JOIN batch_tanam b ON b.id_batch = p.id_batch
      JOIN tanaman t ON t.id_tanaman = b.id_tanaman
-     ORDER BY p.tgl_panen DESC, p.id_panen DESC'
+     JOIN instalasi i ON i.id_instalasi = b.id_instalasi
+     $harvest_owner_where
+     ORDER BY p.tgl_panen DESC, p.id_panen DESC"
 );
 if (!$batches || !$harvests) {
     die('Gagal memuat data panen: ' . htmlspecialchars(mysqli_error($conn), ENT_QUOTES, 'UTF-8'));
@@ -138,7 +178,7 @@ if (!$batches || !$harvests) {
     </header>
     <main class="page-content">
         <h1>Panen</h1>
-        <p>Catat hasil panen beserta harga jual per kg untuk katalog pelanggan dan traceability penjualan.</p>
+        <p>Catat hasil panen beserta harga jual dasar petani per kg untuk katalog pelanggan dan traceability penjualan.</p>
         <?php if ($error): ?><p class="form-message is-error" role="alert"><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8'); ?></p><?php endif; ?>
         <?php if ($notice): ?><p class="form-message is-success" role="status"><?= htmlspecialchars($notice, ENT_QUOTES, 'UTF-8'); ?></p><?php endif; ?>
 
@@ -156,8 +196,11 @@ if (!$batches || !$harvests) {
             <input type="date" name="tgl_panen" value="<?= date('Y-m-d'); ?>" required><br><br>
             <label>Berat panen (kg):</label><br>
             <input type="number" name="berat_kg" min="0.01" step="0.01" required><br><br>
-            <label>Harga jual per kg (Rp):</label><br>
-            <input type="number" name="harga_per_kg" min="100" step="100" required placeholder="Contoh: 18000"><br><br>
+            <label>Harga dasar petani per kg (Rp):</label><br>
+            <input type="number" id="inputHargaDasar" name="harga_per_kg" min="100" step="100" required placeholder="Contoh: 18000"><br>
+            <small id="previewHargaKatalog" style="display:block; margin-top:6px; color:#1f6f43; font-weight:600;">
+                Harga tampil di katalog pelanggan: Rp <?= number_format($biaya_admin_kg, 0, ',', '.'); ?> / kg (sudah termasuk biaya layanan platform Rp <?= number_format($biaya_admin_kg, 0, ',', '.'); ?>/kg)
+            </small><br>
             <label>Grade (opsional):</label><br>
             <input type="text" name="grade" maxlength="20" placeholder="Contoh: Grade A"><br><br>
             <button type="submit" name="tambah_panen" value="1">Simpan panen</button>
@@ -166,19 +209,24 @@ if (!$batches || !$harvests) {
         <h3>Riwayat panen</h3>
         <div class="data-table-wrap">
             <table class="data-table data-table-compact">
-                <thead><tr><th>Lot</th><th>Tanggal</th><th>Tanaman</th><th>Batch</th><th>Berat</th><th>Harga / kg</th><th>Grade</th><th>Aksi</th></tr></thead>
+                <thead><tr><th>Lot</th><th>Tanggal</th><th>Tanaman</th><th>Batch</th><th>Berat</th><th>Harga Petani / kg</th><th>Harga Katalog (+Admin)</th><th>Grade</th><th>Aksi</th></tr></thead>
                 <tbody>
                     <?php if (mysqli_num_rows($harvests) === 0): ?>
-                        <tr><td colspan="8">Belum ada catatan panen.</td></tr>
+                        <tr><td colspan="9">Belum ada catatan panen.</td></tr>
                     <?php else: ?>
                         <?php while ($harvest = mysqli_fetch_assoc($harvests)): ?>
+                            <?php
+                            $harga_petani = (float) $harvest['harga_per_kg'];
+                            $harga_katalog = $harga_petani + $biaya_admin_kg;
+                            ?>
                             <tr>
                                 <td>#<?= (int) $harvest['id_panen']; ?></td>
                                 <td><?= htmlspecialchars($harvest['tgl_panen'], ENT_QUOTES, 'UTF-8'); ?></td>
                                 <td><?= htmlspecialchars($harvest['nama_tanaman'], ENT_QUOTES, 'UTF-8'); ?></td>
                                 <td>#<?= (int) $harvest['id_batch']; ?></td>
                                 <td><?= number_format((float) $harvest['berat_kg'], 2, ',', '.'); ?> kg</td>
-                                <td>Rp <?= number_format((float) $harvest['harga_per_kg'], 0, ',', '.'); ?></td>
+                                <td>Rp <?= number_format($harga_petani, 0, ',', '.'); ?></td>
+                                <td><strong>Rp <?= number_format($harga_katalog, 0, ',', '.'); ?></strong> <small style="color:#64748b;">(+Rp <?= number_format($biaya_admin_kg, 0, ',', '.'); ?>)</small></td>
                                 <td><?= htmlspecialchars($harvest['grade'] ?: '—', ENT_QUOTES, 'UTF-8'); ?></td>
                                 <td>
                                     <form method="post" class="inline-action-form" onsubmit="return confirm('Hapus catatan panen ini?');">
@@ -194,5 +242,19 @@ if (!$batches || !$harvests) {
             </table>
         </div>
     </main>
+    <script>
+        (function () {
+            const inputHarga = document.getElementById('inputHargaDasar');
+            const previewEl = document.getElementById('previewHargaKatalog');
+            const feeAdmin = <?= json_encode($biaya_admin_kg); ?>;
+            if (inputHarga && previewEl) {
+                inputHarga.addEventListener('input', function () {
+                    const dasar = parseFloat(inputHarga.value || '0');
+                    const katalog = dasar > 0 ? Math.round(dasar + feeAdmin) : feeAdmin;
+                    previewEl.textContent = 'Harga tampil di katalog pelanggan: Rp ' + katalog.toLocaleString('id-ID') + ' / kg (Harga petani Rp ' + Math.round(dasar).toLocaleString('id-ID') + ' + Biaya admin Rp ' + feeAdmin.toLocaleString('id-ID') + ')';
+                });
+            }
+        })();
+    </script>
 </body>
 </html>

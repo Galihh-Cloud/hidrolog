@@ -1,11 +1,14 @@
 <?php
 require_once '../auth/role_guard.php';
-require_roles(['admin'], '../auth/login.php', 'dashboard.php');
+require_roles(['admin', 'petani'], '../auth/login.php', 'dashboard.php');
 require '../config/koneksi.php';
 
 if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
+
+$is_admin = $_SESSION['role'] === 'admin';
+$id_user_login = (int) $_SESSION['id_user'];
 
 $categories = ['Benih', 'Nutrisi', 'Media Tanam', 'Lainnya'];
 $error = '';
@@ -13,18 +16,15 @@ $notice = isset($_GET['pesan']) && $_GET['pesan'] === 'berhasil_simpan'
     ? 'Data bahan berhasil disimpan.'
     : '';
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+if (!$is_admin && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $token = isset($_POST['csrf_token']) ? (string) $_POST['csrf_token'] : '';
     if (!hash_equals($_SESSION['csrf_token'], $token)) {
         $error = 'Sesi formulir tidak valid. Muat ulang halaman lalu coba kembali.';
     } elseif (isset($_POST['hapus_bahan'])) {
         $id_bahan = isset($_POST['id_bahan']) ? (int) $_POST['id_bahan'] : 0;
         try {
-            $delete = mysqli_prepare($conn, 'DELETE FROM bahan WHERE id_bahan = ?');
-            if ($id_bahan < 1 || !$delete) {
-                throw new RuntimeException(mysqli_error($conn));
-            }
-            mysqli_stmt_bind_param($delete, 'i', $id_bahan);
+            $delete = mysqli_prepare($conn, 'DELETE FROM bahan WHERE id_bahan = ? AND id_user = ?');
+            mysqli_stmt_bind_param($delete, 'ii', $id_bahan, $id_user_login);
             if (!mysqli_stmt_execute($delete)) {
                 throw new RuntimeException(mysqli_stmt_error($delete));
             } elseif (mysqli_stmt_affected_rows($delete) === 0) {
@@ -67,17 +67,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             try {
                 mysqli_begin_transaction($conn);
                 if ($id_bahan > 0) {
-                    $save = mysqli_prepare($conn, 'UPDATE bahan SET nama_bahan = ?, kategori = ?, satuan = ?, stok = ?, harga_satuan = ? WHERE id_bahan = ?');
-                    if (!$save) {
-                        throw new RuntimeException(mysqli_error($conn));
-                    }
-                    mysqli_stmt_bind_param($save, 'sssddi', $nama, $kategori, $satuan, $stok, $harga, $id_bahan);
+                    $save = mysqli_prepare($conn, 'UPDATE bahan SET nama_bahan = ?, kategori = ?, satuan = ?, stok = ?, harga_satuan = ? WHERE id_bahan = ? AND id_user = ?');
+                    mysqli_stmt_bind_param($save, 'sssddii', $nama, $kategori, $satuan, $stok, $harga, $id_bahan, $id_user_login);
                 } else {
-                    $save = mysqli_prepare($conn, 'INSERT INTO bahan (nama_bahan, kategori, satuan, stok, harga_satuan) VALUES (?, ?, ?, ?, ?)');
-                    if (!$save) {
-                        throw new RuntimeException(mysqli_error($conn));
-                    }
-                    mysqli_stmt_bind_param($save, 'sssdd', $nama, $kategori, $satuan, $stok, $harga);
+                    $save = mysqli_prepare($conn, 'INSERT INTO bahan (id_user, nama_bahan, kategori, satuan, stok, harga_satuan) VALUES (?, ?, ?, ?, ?, ?)');
+                    mysqli_stmt_bind_param($save, 'isssdd', $id_user_login, $nama, $kategori, $satuan, $stok, $harga);
                 }
                 if (!mysqli_stmt_execute($save)) {
                     throw new RuntimeException(mysqli_stmt_error($save));
@@ -89,39 +83,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 foreach (['benih', 'nutrisi', 'media_tanam'] as $subtype_table) {
                     $remove_subtype = mysqli_prepare($conn, "DELETE FROM `$subtype_table` WHERE id_bahan = ?");
-                    if (!$remove_subtype) {
-                        throw new RuntimeException(mysqli_error($conn));
-                    }
                     mysqli_stmt_bind_param($remove_subtype, 'i', $id_bahan);
-                    if (!mysqli_stmt_execute($remove_subtype)) {
-                        throw new RuntimeException(mysqli_stmt_error($remove_subtype));
-                    }
+                    mysqli_stmt_execute($remove_subtype);
                     mysqli_stmt_close($remove_subtype);
                 }
 
                 if ($kategori === 'Benih') {
                     $detail = mysqli_prepare($conn, 'INSERT INTO benih (id_bahan, varietas, daya_kecambah) VALUES (?, ?, ?)');
-                    if (!$detail) {
-                        throw new RuntimeException(mysqli_error($conn));
-                    }
                     mysqli_stmt_bind_param($detail, 'isd', $id_bahan, $varietas, $daya_kecambah);
                 } elseif ($kategori === 'Nutrisi') {
                     $detail = mysqli_prepare($conn, 'INSERT INTO nutrisi (id_bahan, jenis_larutan, konsentrasi_ppm) VALUES (?, ?, ?)');
-                    if (!$detail) {
-                        throw new RuntimeException(mysqli_error($conn));
-                    }
                     mysqli_stmt_bind_param($detail, 'isi', $id_bahan, $jenis_larutan, $konsentrasi);
                 } elseif ($kategori === 'Media Tanam') {
                     $detail = mysqli_prepare($conn, 'INSERT INTO media_tanam (id_bahan, jenis_media, ukuran) VALUES (?, ?, ?)');
-                    if (!$detail) {
-                        throw new RuntimeException(mysqli_error($conn));
-                    }
                     mysqli_stmt_bind_param($detail, 'iss', $id_bahan, $jenis_media, $ukuran);
                 }
                 if (isset($detail)) {
-                    if (!mysqli_stmt_execute($detail)) {
-                        throw new RuntimeException(mysqli_stmt_error($detail));
-                    }
+                    mysqli_stmt_execute($detail);
                     mysqli_stmt_close($detail);
                 }
                 mysqli_commit($conn);
@@ -137,7 +115,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $edit = null;
-if (isset($_GET['edit'])) {
+if (!$is_admin && isset($_GET['edit'])) {
     $edit_id = (int) $_GET['edit'];
     $edit_statement = mysqli_prepare(
         $conn,
@@ -147,22 +125,41 @@ if (isset($_GET['edit'])) {
          LEFT JOIN benih be ON be.id_bahan = b.id_bahan
          LEFT JOIN nutrisi n ON n.id_bahan = b.id_bahan
          LEFT JOIN media_tanam m ON m.id_bahan = b.id_bahan
-         WHERE b.id_bahan = ?'
+         WHERE b.id_bahan = ? AND b.id_user = ?'
     );
     if ($edit_statement) {
-        mysqli_stmt_bind_param($edit_statement, 'i', $edit_id);
+        mysqli_stmt_bind_param($edit_statement, 'ii', $edit_id, $id_user_login);
         mysqli_stmt_execute($edit_statement);
         $edit_result = mysqli_stmt_get_result($edit_statement);
         $edit = $edit_result ? mysqli_fetch_assoc($edit_result) : null;
         mysqli_stmt_close($edit_statement);
     }
 }
-$items = mysqli_query($conn, 'SELECT b.*, be.varietas, be.daya_kecambah, n.jenis_larutan, n.konsentrasi_ppm, m.jenis_media, m.ukuran
-                              FROM bahan b
-                              LEFT JOIN benih be ON be.id_bahan = b.id_bahan
-                              LEFT JOIN nutrisi n ON n.id_bahan = b.id_bahan
-                              LEFT JOIN media_tanam m ON m.id_bahan = b.id_bahan
-                              ORDER BY b.nama_bahan');
+
+if ($is_admin) {
+    $items = mysqli_query(
+        $conn,
+        "SELECT b.*, be.varietas, be.daya_kecambah, n.jenis_larutan, n.konsentrasi_ppm, m.jenis_media, m.ukuran,
+                COALESCE(u.nama_kebun, u.nama, 'Tidak diketahui') AS nama_kebun
+         FROM bahan b
+         LEFT JOIN users u ON u.id_user = b.id_user
+         LEFT JOIN benih be ON be.id_bahan = b.id_bahan
+         LEFT JOIN nutrisi n ON n.id_bahan = b.id_bahan
+         LEFT JOIN media_tanam m ON m.id_bahan = b.id_bahan
+         ORDER BY nama_kebun ASC, b.nama_bahan ASC"
+    );
+} else {
+    $items = mysqli_query(
+        $conn,
+        "SELECT b.*, be.varietas, be.daya_kecambah, n.jenis_larutan, n.konsentrasi_ppm, m.jenis_media, m.ukuran
+         FROM bahan b
+         LEFT JOIN benih be ON be.id_bahan = b.id_bahan
+         LEFT JOIN nutrisi n ON n.id_bahan = b.id_bahan
+         LEFT JOIN media_tanam m ON m.id_bahan = b.id_bahan
+         WHERE b.id_user = $id_user_login
+         ORDER BY b.nama_bahan"
+    );
+}
 if (!$items) {
     die('Gagal memuat inventaris bahan: ' . htmlspecialchars(mysqli_error($conn), ENT_QUOTES, 'UTF-8'));
 }
@@ -184,11 +181,14 @@ if (!$items) {
         <?php render_app_navigation(basename($_SERVER['PHP_SELF'])); ?>
     </header>
     <main class="page-content">
-        <h1>Inventaris bahan</h1>
-        <p>Kelola stok benih, nutrisi, media tanam, dan bahan operasional kebun.</p>
+        <h1><?= $is_admin ? 'Pemantauan Inventaris Bahan Mitra' : 'Inventaris bahan kebun'; ?></h1>
+        <p><?= $is_admin
+            ? 'Pantau ketersediaan benih, nutrisi, dan media tanam yang digunakan oleh masing-masing kebun mitra.'
+            : 'Kelola stok benih, nutrisi, media tanam, dan bahan operasional kebun Anda.'; ?></p>
         <?php if ($error): ?><p class="form-message is-error" role="alert"><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8'); ?></p><?php endif; ?>
         <?php if ($notice): ?><p class="form-message is-success" role="status"><?= htmlspecialchars($notice, ENT_QUOTES, 'UTF-8'); ?></p><?php endif; ?>
 
+        <?php if (!$is_admin): ?>
         <h3><?= $edit ? 'Ubah data bahan' : 'Tambah bahan'; ?></h3>
         <form method="post">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
@@ -245,11 +245,22 @@ if (!$items) {
             <button type="submit" name="simpan_bahan" value="1">Simpan bahan</button>
             <?php if ($edit): ?><a href="bahan.php">Batal</a><?php endif; ?>
         </form>
+        <?php endif; ?>
 
         <h3>Daftar bahan</h3>
         <div class="data-table-wrap">
             <table class="data-table data-table-compact">
-                <thead><tr><th>Nama bahan</th><th>Kategori</th><th>Detail</th><th>Stok</th><th>Harga/satuan</th><th>Aksi</th></tr></thead>
+                <thead>
+                    <tr>
+                        <?php if ($is_admin): ?><th>Kebun Mitra</th><?php endif; ?>
+                        <th>Nama bahan</th>
+                        <th>Kategori</th>
+                        <th>Detail</th>
+                        <th>Stok</th>
+                        <th>Harga/satuan</th>
+                        <?php if (!$is_admin): ?><th>Aksi</th><?php endif; ?>
+                    </tr>
+                </thead>
                 <tbody>
                     <?php if (mysqli_num_rows($items) === 0): ?><tr><td colspan="6">Belum ada data bahan.</td></tr><?php endif; ?>
                     <?php while ($item = mysqli_fetch_assoc($items)): ?>
@@ -264,11 +275,13 @@ if (!$items) {
                         }
                         ?>
                         <tr>
+                            <?php if ($is_admin): ?><td><strong><?= htmlspecialchars($item['nama_kebun'], ENT_QUOTES, 'UTF-8'); ?></strong></td><?php endif; ?>
                             <td><?= htmlspecialchars($item['nama_bahan'], ENT_QUOTES, 'UTF-8'); ?></td>
                             <td><?= htmlspecialchars($item['kategori'], ENT_QUOTES, 'UTF-8'); ?></td>
                             <td><?= htmlspecialchars($detail_text, ENT_QUOTES, 'UTF-8'); ?></td>
                             <td><?= number_format((float) $item['stok'], 2, ',', '.'); ?> <?= htmlspecialchars($item['satuan'], ENT_QUOTES, 'UTF-8'); ?></td>
                             <td>Rp <?= number_format((float) $item['harga_satuan'], 0, ',', '.'); ?></td>
+                            <?php if (!$is_admin): ?>
                             <td>
                                 <a href="bahan.php?edit=<?= (int) $item['id_bahan']; ?>">Edit</a>
                                 <form method="post" class="inline-action-form" onsubmit="return confirm('Hapus bahan ini?');">
@@ -277,12 +290,14 @@ if (!$items) {
                                     <button type="submit" name="hapus_bahan" value="1">Hapus</button>
                                 </form>
                             </td>
+                            <?php endif; ?>
                         </tr>
                     <?php endwhile; ?>
                 </tbody>
             </table>
         </div>
     </main>
+    <?php if (!$is_admin): ?>
     <script>
         const categorySelect = document.querySelector('select[name="kategori"]');
         const subtypeGroups = document.querySelectorAll('.subtype-group');
@@ -311,5 +326,6 @@ if (!$items) {
         categorySelect.addEventListener('change', updateSubtypeFields);
         updateSubtypeFields();
     </script>
+    <?php endif; ?>
 </body>
 </html>

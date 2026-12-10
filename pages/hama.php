@@ -7,6 +7,9 @@ if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
 
+$is_admin = ($_SESSION['role'] ?? '') === 'admin';
+$id_user_login = (int) ($_SESSION['id_user'] ?? 0);
+
 $error = '';
 $notice = isset($_GET['pesan']) && $_GET['pesan'] === 'berhasil_simpan'
     ? 'Perubahan data hama dan serangan berhasil diproses.'
@@ -57,21 +60,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($id_batch < 1 || $id_hama < 1 || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggal) || !in_array($tingkat, ['Ringan', 'Sedang', 'Berat'], true) || $tindakan === '') {
             $error = 'Isi batch, hama/penyakit, tanggal, tingkat serangan, dan tindakan.';
         } else {
-            try {
-                $save = mysqli_prepare($conn, 'INSERT INTO serangan_hama (id_batch, id_hama, tanggal, tingkat_serangan, tindakan) VALUES (?, ?, ?, ?, ?)');
-                if (!$save) {
-                    throw new RuntimeException(mysqli_error($conn));
+            if ($is_admin) {
+                $stmt_b = mysqli_prepare($conn, 'SELECT id_batch FROM batch_tanam WHERE id_batch = ?');
+                mysqli_stmt_bind_param($stmt_b, 'i', $id_batch);
+            } else {
+                $stmt_b = mysqli_prepare(
+                    $conn,
+                    'SELECT b.id_batch FROM batch_tanam b
+                     JOIN instalasi i ON i.id_instalasi = b.id_instalasi
+                     WHERE b.id_batch = ? AND i.id_user = ?'
+                );
+                mysqli_stmt_bind_param($stmt_b, 'ii', $id_batch, $id_user_login);
+            }
+            mysqli_stmt_execute($stmt_b);
+            mysqli_stmt_store_result($stmt_b);
+            $valid_batch = mysqli_stmt_num_rows($stmt_b) === 1;
+            mysqli_stmt_close($stmt_b);
+
+            if (!$valid_batch) {
+                $error = 'Batch tanam tidak ditemukan atau bukan milik kebun Anda.';
+            } else {
+                try {
+                    $save = mysqli_prepare($conn, 'INSERT INTO serangan_hama (id_batch, id_hama, tanggal, tingkat_serangan, tindakan) VALUES (?, ?, ?, ?, ?)');
+                    if (!$save) {
+                        throw new RuntimeException(mysqli_error($conn));
+                    }
+                    mysqli_stmt_bind_param($save, 'iisss', $id_batch, $id_hama, $tanggal, $tingkat, $tindakan);
+                    if (!mysqli_stmt_execute($save)) {
+                        throw new RuntimeException(mysqli_stmt_error($save));
+                    }
+                    mysqli_stmt_close($save);
+                    header('Location: hama.php?pesan=berhasil_simpan');
+                    exit;
+                } catch (Throwable $exception) {
+                    error_log('Gagal mencatat serangan hama: ' . $exception->getMessage());
+                    $error = 'Serangan belum tersimpan. Periksa apakah catatan dengan batch, hama, dan tanggal yang sama sudah ada.';
                 }
-                mysqli_stmt_bind_param($save, 'iisss', $id_batch, $id_hama, $tanggal, $tingkat, $tindakan);
-                if (!mysqli_stmt_execute($save)) {
-                    throw new RuntimeException(mysqli_stmt_error($save));
-                }
-                mysqli_stmt_close($save);
-                header('Location: hama.php?pesan=berhasil_simpan');
-                exit;
-            } catch (Throwable $exception) {
-                error_log('Gagal mencatat serangan hama: ' . $exception->getMessage());
-                $error = 'Serangan belum tersimpan. Periksa apakah catatan dengan batch, hama, dan tanggal yang sama sudah ada.';
             }
         }
     } elseif (isset($_POST['hapus_serangan'])) {
@@ -79,13 +103,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $id_hama = isset($_POST['serangan_id_hama']) ? (int) $_POST['serangan_id_hama'] : 0;
         $tanggal = isset($_POST['tanggal']) ? trim((string) $_POST['tanggal']) : '';
         try {
-            $delete = mysqli_prepare($conn, 'DELETE FROM serangan_hama WHERE id_batch = ? AND id_hama = ? AND tanggal = ?');
-            if (!$delete) {
-                throw new RuntimeException(mysqli_error($conn));
+            if ($is_admin) {
+                $delete = mysqli_prepare($conn, 'DELETE FROM serangan_hama WHERE id_batch = ? AND id_hama = ? AND tanggal = ?');
+                mysqli_stmt_bind_param($delete, 'iis', $id_batch, $id_hama, $tanggal);
+            } else {
+                $delete = mysqli_prepare(
+                    $conn,
+                    'DELETE s FROM serangan_hama s
+                     JOIN batch_tanam b ON b.id_batch = s.id_batch
+                     JOIN instalasi i ON i.id_instalasi = b.id_instalasi
+                     WHERE s.id_batch = ? AND s.id_hama = ? AND s.tanggal = ? AND i.id_user = ?'
+                );
+                mysqli_stmt_bind_param($delete, 'iisi', $id_batch, $id_hama, $tanggal, $id_user_login);
             }
-            mysqli_stmt_bind_param($delete, 'iis', $id_batch, $id_hama, $tanggal);
-            if (!mysqli_stmt_execute($delete)) {
-                throw new RuntimeException(mysqli_stmt_error($delete));
+            if (!$delete || !mysqli_stmt_execute($delete)) {
+                throw new RuntimeException($delete ? mysqli_stmt_error($delete) : mysqli_error($conn));
             }
             mysqli_stmt_close($delete);
             header('Location: hama.php?pesan=berhasil_simpan');
@@ -127,14 +159,29 @@ if (isset($_GET['edit'])) {
         mysqli_stmt_close($edit_statement);
     }
 }
+
+$owner_where = $is_admin ? '' : " WHERE i.id_user = $id_user_login";
 $pests = mysqli_query($conn, 'SELECT * FROM hama_penyakit ORDER BY jenis, nama_hama');
-$batches = mysqli_query($conn, 'SELECT id_batch FROM batch_tanam ORDER BY id_batch DESC');
+$batches = mysqli_query(
+    $conn,
+    "SELECT b.id_batch, t.nama_tanaman
+     FROM batch_tanam b
+     JOIN instalasi i ON i.id_instalasi = b.id_instalasi
+     JOIN tanaman t ON t.id_tanaman = b.id_tanaman
+     $owner_where
+     ORDER BY b.id_batch DESC"
+);
 $attacks = mysqli_query(
     $conn,
-    'SELECT s.id_batch, s.id_hama, s.tanggal, s.tingkat_serangan, s.tindakan, h.nama_hama, h.jenis
+    "SELECT s.id_batch, s.id_hama, s.tanggal, s.tingkat_serangan, s.tindakan, h.nama_hama, h.jenis,
+            COALESCE(u.nama_kebun, u.nama, 'Kebun Utama') AS nama_kebun
      FROM serangan_hama s
      JOIN hama_penyakit h ON h.id_hama = s.id_hama
-     ORDER BY s.tanggal DESC'
+     JOIN batch_tanam b ON b.id_batch = s.id_batch
+     JOIN instalasi i ON i.id_instalasi = b.id_instalasi
+     LEFT JOIN users u ON u.id_user = i.id_user
+     $owner_where
+     ORDER BY s.tanggal DESC"
 );
 if (!$pests || !$batches || !$attacks) {
     die('Gagal memuat data hama dan penyakit: ' . htmlspecialchars(mysqli_error($conn), ENT_QUOTES, 'UTF-8'));
@@ -196,7 +243,7 @@ if (!$pests || !$batches || !$attacks) {
         <h3>Catat serangan pada batch</h3>
         <form method="post">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
-            <label>Batch:</label><br><select name="id_batch" required><option value="">Pilih batch</option><?php while ($batch = mysqli_fetch_assoc($batches)): ?><option value="<?= (int) $batch['id_batch']; ?>">Batch #<?= (int) $batch['id_batch']; ?></option><?php endwhile; ?></select><br><br>
+            <label>Batch:</label><br><select name="id_batch" required><option value="">Pilih batch</option><?php while ($batch = mysqli_fetch_assoc($batches)): ?><option value="<?= (int) $batch['id_batch']; ?>">Batch #<?= (int) $batch['id_batch']; ?> · <?= htmlspecialchars($batch['nama_tanaman'], ENT_QUOTES, 'UTF-8'); ?></option><?php endwhile; ?></select><br><br>
             <label>Hama/penyakit:</label><br><select name="serangan_id_hama" required><option value="">Pilih referensi</option><?php mysqli_data_seek($pests, 0); while ($pest = mysqli_fetch_assoc($pests)): ?><option value="<?= (int) $pest['id_hama']; ?>"><?= htmlspecialchars($pest['nama_hama'], ENT_QUOTES, 'UTF-8'); ?> (<?= htmlspecialchars($pest['jenis'], ENT_QUOTES, 'UTF-8'); ?>)</option><?php endwhile; ?></select><br><br>
             <label>Tanggal:</label><br><input type="date" name="tanggal" value="<?= date('Y-m-d'); ?>" required><br><br>
             <label>Tingkat serangan:</label><br><select name="tingkat_serangan" required><option value="">Pilih tingkat</option><option>Ringan</option><option>Sedang</option><option>Berat</option></select><br><br>
@@ -207,12 +254,24 @@ if (!$pests || !$batches || !$attacks) {
         <h3>Riwayat serangan</h3>
         <div class="data-table-wrap">
             <table class="data-table data-table-compact">
-                <thead><tr><th>Tanggal</th><th>Batch</th><th>Hama/penyakit</th><th>Tingkat</th><th>Tindakan</th><th>Aksi</th></tr></thead>
+                <thead>
+                    <tr>
+                        <th>Tanggal</th>
+                        <?php if ($is_admin): ?><th>Kebun Mitra</th><?php endif; ?>
+                        <th>Batch</th>
+                        <th>Hama/penyakit</th>
+                        <th>Tingkat</th>
+                        <th>Tindakan</th>
+                        <th>Aksi</th>
+                    </tr>
+                </thead>
                 <tbody>
                     <?php if (mysqli_num_rows($attacks) === 0): ?><tr><td colspan="6">Belum ada catatan serangan.</td></tr><?php endif; ?>
                     <?php while ($attack = mysqli_fetch_assoc($attacks)): ?>
                         <tr>
-                            <td><?= htmlspecialchars($attack['tanggal'], ENT_QUOTES, 'UTF-8'); ?></td><td>#<?= (int) $attack['id_batch']; ?></td>
+                            <td><?= htmlspecialchars($attack['tanggal'], ENT_QUOTES, 'UTF-8'); ?></td>
+                            <?php if ($is_admin): ?><td><strong><?= htmlspecialchars($attack['nama_kebun'], ENT_QUOTES, 'UTF-8'); ?></strong></td><?php endif; ?>
+                            <td>#<?= (int) $attack['id_batch']; ?></td>
                             <td><?= htmlspecialchars($attack['nama_hama'], ENT_QUOTES, 'UTF-8'); ?> (<?= htmlspecialchars($attack['jenis'], ENT_QUOTES, 'UTF-8'); ?>)</td>
                             <td><?= htmlspecialchars($attack['tingkat_serangan'], ENT_QUOTES, 'UTF-8'); ?></td><td><?= htmlspecialchars($attack['tindakan'], ENT_QUOTES, 'UTF-8'); ?></td>
                             <td><form method="post" class="inline-action-form" onsubmit="return confirm('Hapus catatan serangan ini?');"><input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>"><input type="hidden" name="id_batch" value="<?= (int) $attack['id_batch']; ?>"><input type="hidden" name="serangan_id_hama" value="<?= (int) $attack['id_hama']; ?>"><input type="hidden" name="tanggal" value="<?= htmlspecialchars($attack['tanggal'], ENT_QUOTES, 'UTF-8'); ?>"><button type="submit" name="hapus_serangan" value="1">Hapus</button></form></td>

@@ -3645,3 +3645,81 @@ body:not(.login-page) {
 .customer-order-btn:hover {
   background: #f3ae12;
 }
+
+.trend-badge {
+    display: inline-block;
+    margin-top: 6px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    border: 1px solid transparent;
+}
+
+.trend-down {
+    background: #fef2f2;
+    color: #b91c1c;
+    border-color: #fecaca;
+}
+
+.trend-up {
+    background: #f0fdf4;
+    color: #15803d;
+    border-color: #bbf7d0;
+}
+
+.trend-neutral {
+    background: #f8fafc;
+    color: #475569;
+    border-color: #e2e8f0;
+}
+
+.row-komplain-open td {
+    background: #fef2f2 !important;
+}
+
+.row-komplain-progress td {
+    background: #fffbeb !important;
+}
+
+.status-pill {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.status-pill-danger {
+    background: #fee2e2;
+    color: #991b1b;
+    border: 1px solid #fca5a5;
+}
+
+.status-pill-warning {
+    background: #fef3c7;
+    color: #92400e;
+    border: 1px solid #fcd34d;
+}
+
+.status-pill-ok {
+    background: #dcfce7;
+    color: #166534;
+    border: 1px solid #86efac;
+}
+
+@media print {
+    .trend-badge,
+    .status-pill,
+    .row-komplain-open td,
+    .row-komplain-progress td {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+
+    .trend-badge,
+    .status-pill {
+        font-size: 8.5px !important;
+        padding: 1.5px 6px !important;
+    }
+}

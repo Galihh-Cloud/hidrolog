@@ -7,6 +7,9 @@ if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
 
+$is_admin = $_SESSION['role'] === 'admin';
+$id_user_login = (int) $_SESSION['id_user'];
+
 $error = '';
 $notice = '';
 if (isset($_GET['pesan']) && $_GET['pesan'] === 'berhasil_tambah') {
@@ -15,7 +18,7 @@ if (isset($_GET['pesan']) && $_GET['pesan'] === 'berhasil_tambah') {
     $notice = 'Catatan pemakaian dihapus dan stok dikembalikan.';
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+if (!$is_admin && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $token = isset($_POST['csrf_token']) ? (string) $_POST['csrf_token'] : '';
     if (!hash_equals($_SESSION['csrf_token'], $token)) {
         $error = 'Sesi formulir tidak valid. Muat ulang halaman lalu coba kembali.';
@@ -29,50 +32,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             try {
                 mysqli_begin_transaction($conn);
-                $stock_statement = mysqli_prepare($conn, 'SELECT stok FROM bahan WHERE id_bahan = ? FOR UPDATE');
-                if (!$stock_statement) {
-                    throw new RuntimeException(mysqli_error($conn));
-                }
-                mysqli_stmt_bind_param($stock_statement, 'i', $id_bahan);
-                if (!mysqli_stmt_execute($stock_statement)) {
-                    throw new RuntimeException(mysqli_stmt_error($stock_statement));
-                }
-                $stock_result = mysqli_stmt_get_result($stock_statement);
-                $stock_row = $stock_result ? mysqli_fetch_assoc($stock_result) : null;
+                $stock_statement = mysqli_prepare($conn, 'SELECT stok FROM bahan WHERE id_bahan = ? AND id_user = ? FOR UPDATE');
+                mysqli_stmt_bind_param($stock_statement, 'ii', $id_bahan, $id_user_login);
+                mysqli_stmt_execute($stock_statement);
+                $stock_row = mysqli_fetch_assoc(mysqli_stmt_get_result($stock_statement));
                 mysqli_stmt_close($stock_statement);
                 if (!$stock_row || (float) $stock_row['stok'] < $jumlah) {
-                    throw new DomainException('Stok bahan tidak ditemukan atau tidak mencukupi.');
+                    throw new DomainException('Stok bahan Anda tidak ditemukan atau tidak mencukupi.');
                 }
 
-                $batch_statement = mysqli_prepare($conn, 'SELECT id_batch FROM batch_tanam WHERE id_batch = ?');
-                if (!$batch_statement) {
-                    throw new RuntimeException(mysqli_error($conn));
-                }
-                mysqli_stmt_bind_param($batch_statement, 'i', $id_batch);
-                if (!mysqli_stmt_execute($batch_statement)) {
-                    throw new RuntimeException(mysqli_stmt_error($batch_statement));
-                }
+                $batch_statement = mysqli_prepare(
+                    $conn,
+                    'SELECT bt.id_batch FROM batch_tanam bt
+                     JOIN instalasi i ON i.id_instalasi = bt.id_instalasi
+                     WHERE bt.id_batch = ? AND i.id_user = ?'
+                );
+                mysqli_stmt_bind_param($batch_statement, 'ii', $id_batch, $id_user_login);
+                mysqli_stmt_execute($batch_statement);
                 mysqli_stmt_store_result($batch_statement);
                 if (mysqli_stmt_num_rows($batch_statement) !== 1) {
-                    throw new DomainException('Batch tanam tidak ditemukan.');
+                    throw new DomainException('Batch tanam kebun Anda tidak ditemukan.');
                 }
                 mysqli_stmt_close($batch_statement);
 
                 $insert = mysqli_prepare($conn, 'INSERT INTO pemakaian_bahan (id_batch, id_bahan, jumlah, tanggal) VALUES (?, ?, ?, ?)');
-                if (!$insert) {
-                    throw new RuntimeException(mysqli_error($conn));
-                }
                 mysqli_stmt_bind_param($insert, 'iids', $id_batch, $id_bahan, $jumlah, $tanggal);
-                if (!mysqli_stmt_execute($insert)) {
-                    throw new RuntimeException(mysqli_stmt_error($insert));
-                }
+                mysqli_stmt_execute($insert);
                 mysqli_stmt_close($insert);
 
-                $deduct = mysqli_prepare($conn, 'UPDATE bahan SET stok = stok - ? WHERE id_bahan = ? AND stok >= ?');
-                if (!$deduct) {
-                    throw new RuntimeException(mysqli_error($conn));
-                }
-                mysqli_stmt_bind_param($deduct, 'did', $jumlah, $id_bahan, $jumlah);
+                $deduct = mysqli_prepare($conn, 'UPDATE bahan SET stok = stok - ? WHERE id_bahan = ? AND id_user = ? AND stok >= ?');
+                mysqli_stmt_bind_param($deduct, 'diid', $jumlah, $id_bahan, $id_user_login, $jumlah);
                 if (!mysqli_stmt_execute($deduct) || mysqli_stmt_affected_rows($deduct) !== 1) {
                     throw new DomainException('Stok berubah sebelum transaksi selesai. Silakan coba kembali.');
                 }
@@ -95,40 +84,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $tanggal = isset($_POST['tanggal']) ? trim((string) $_POST['tanggal']) : '';
         try {
             mysqli_begin_transaction($conn);
-            $find = mysqli_prepare($conn, 'SELECT jumlah FROM pemakaian_bahan WHERE id_batch = ? AND id_bahan = ? AND tanggal = ? FOR UPDATE');
-            if (!$find) {
-                throw new RuntimeException(mysqli_error($conn));
-            }
-            mysqli_stmt_bind_param($find, 'iis', $id_batch, $id_bahan, $tanggal);
-            if (!mysqli_stmt_execute($find)) {
-                throw new RuntimeException(mysqli_stmt_error($find));
-            }
-            $find_result = mysqli_stmt_get_result($find);
-            $usage = $find_result ? mysqli_fetch_assoc($find_result) : null;
+            $find = mysqli_prepare(
+                $conn,
+                'SELECT pb.jumlah FROM pemakaian_bahan pb
+                 JOIN bahan b ON b.id_bahan = pb.id_bahan
+                 WHERE pb.id_batch = ? AND pb.id_bahan = ? AND pb.tanggal = ? AND b.id_user = ? FOR UPDATE'
+            );
+            mysqli_stmt_bind_param($find, 'iisi', $id_batch, $id_bahan, $tanggal, $id_user_login);
+            mysqli_stmt_execute($find);
+            $usage = mysqli_fetch_assoc(mysqli_stmt_get_result($find));
             mysqli_stmt_close($find);
             if (!$usage) {
                 throw new DomainException('Catatan pemakaian tidak ditemukan.');
             }
 
-            $restore = mysqli_prepare($conn, 'UPDATE bahan SET stok = stok + ? WHERE id_bahan = ?');
-            if (!$restore) {
-                throw new RuntimeException(mysqli_error($conn));
-            }
+            $restore = mysqli_prepare($conn, 'UPDATE bahan SET stok = stok + ? WHERE id_bahan = ? AND id_user = ?');
             $quantity = (float) $usage['jumlah'];
-            mysqli_stmt_bind_param($restore, 'di', $quantity, $id_bahan);
-            if (!mysqli_stmt_execute($restore)) {
-                throw new RuntimeException(mysqli_stmt_error($restore));
-            }
+            mysqli_stmt_bind_param($restore, 'dii', $quantity, $id_bahan, $id_user_login);
+            mysqli_stmt_execute($restore);
             mysqli_stmt_close($restore);
 
             $delete = mysqli_prepare($conn, 'DELETE FROM pemakaian_bahan WHERE id_batch = ? AND id_bahan = ? AND tanggal = ?');
-            if (!$delete) {
-                throw new RuntimeException(mysqli_error($conn));
-            }
             mysqli_stmt_bind_param($delete, 'iis', $id_batch, $id_bahan, $tanggal);
-            if (!mysqli_stmt_execute($delete)) {
-                throw new RuntimeException(mysqli_stmt_error($delete));
-            }
+            mysqli_stmt_execute($delete);
             mysqli_stmt_close($delete);
             mysqli_commit($conn);
             header('Location: pemakaian.php?pesan=berhasil_hapus');
@@ -144,17 +122,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$batches = mysqli_query($conn, 'SELECT id_batch FROM batch_tanam ORDER BY id_batch DESC');
-$materials = mysqli_query($conn, 'SELECT id_bahan, nama_bahan, satuan, stok FROM bahan ORDER BY nama_bahan');
-$usages = mysqli_query(
-    $conn,
-    'SELECT p.id_batch, p.id_bahan, p.jumlah, p.tanggal, b.nama_bahan, b.satuan
-     FROM pemakaian_bahan p
-     JOIN bahan b ON b.id_bahan = p.id_bahan
-     ORDER BY p.tanggal DESC, p.id_batch DESC'
-);
-if (!$batches || !$materials || !$usages) {
-    die('Gagal memuat pemakaian bahan: ' . htmlspecialchars(mysqli_error($conn), ENT_QUOTES, 'UTF-8'));
+if ($is_admin) {
+    $usages = mysqli_query(
+        $conn,
+        "SELECT p.id_batch, p.id_bahan, p.jumlah, p.tanggal, b.nama_bahan, b.satuan,
+                t.nama_tanaman, COALESCE(u.nama_kebun, u.nama, 'Tidak diketahui') AS nama_kebun
+         FROM pemakaian_bahan p
+         JOIN bahan b ON b.id_bahan = p.id_bahan
+         JOIN batch_tanam bt ON bt.id_batch = p.id_batch
+         JOIN tanaman t ON t.id_tanaman = bt.id_tanaman
+         JOIN instalasi i ON i.id_instalasi = bt.id_instalasi
+         LEFT JOIN users u ON u.id_user = i.id_user
+         ORDER BY p.tanggal DESC, p.id_batch DESC"
+    );
+} else {
+    $batches = mysqli_query(
+        $conn,
+        "SELECT bt.id_batch, t.nama_tanaman
+         FROM batch_tanam bt
+         JOIN instalasi i ON i.id_instalasi = bt.id_instalasi
+         JOIN tanaman t ON t.id_tanaman = bt.id_tanaman
+         WHERE i.id_user = $id_user_login
+         ORDER BY bt.id_batch DESC"
+    );
+    $materials = mysqli_query($conn, "SELECT id_bahan, nama_bahan, satuan, stok FROM bahan WHERE id_user = $id_user_login ORDER BY nama_bahan");
+    $usages = mysqli_query(
+        $conn,
+        "SELECT p.id_batch, p.id_bahan, p.jumlah, p.tanggal, b.nama_bahan, b.satuan, t.nama_tanaman
+         FROM pemakaian_bahan p
+         JOIN bahan b ON b.id_bahan = p.id_bahan
+         JOIN batch_tanam bt ON bt.id_batch = p.id_batch
+         JOIN tanaman t ON t.id_tanaman = bt.id_tanaman
+         JOIN instalasi i ON i.id_instalasi = bt.id_instalasi
+         WHERE i.id_user = $id_user_login
+         ORDER BY p.tanggal DESC, p.id_batch DESC"
+    );
 }
 ?>
 <!DOCTYPE html>
@@ -174,33 +176,48 @@ if (!$batches || !$materials || !$usages) {
         <?php render_app_navigation(basename($_SERVER['PHP_SELF'])); ?>
     </header>
     <main class="page-content">
-        <h1>Pemakaian bahan</h1>
-        <p>Catat bahan yang digunakan per batch; stok inventaris akan berkurang otomatis.</p>
+        <h1><?= $is_admin ? 'Pemantauan Pemakaian Bahan Mitra' : 'Pemakaian bahan kebun'; ?></h1>
+        <p><?= $is_admin
+            ? 'Pantau riwayat penggunaan nutrisi, benih, dan media tanam pada setiap batch budidaya kebun mitra.'
+            : 'Catat bahan yang digunakan per batch; stok inventaris kebun Anda akan berkurang otomatis.'; ?></p>
         <?php if ($error): ?><p class="form-message is-error" role="alert"><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8'); ?></p><?php endif; ?>
         <?php if ($notice): ?><p class="form-message is-success" role="status"><?= htmlspecialchars($notice, ENT_QUOTES, 'UTF-8'); ?></p><?php endif; ?>
 
+        <?php if (!$is_admin): ?>
         <h3>Catat pemakaian</h3>
         <form method="post">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
-            <label>Batch:</label><br><select name="id_batch" required><option value="">Pilih batch</option><?php while ($batch = mysqli_fetch_assoc($batches)): ?><option value="<?= (int) $batch['id_batch']; ?>">Batch #<?= (int) $batch['id_batch']; ?></option><?php endwhile; ?></select><br><br>
+            <label>Batch:</label><br><select name="id_batch" required><option value="">Pilih batch</option><?php while ($batch = mysqli_fetch_assoc($batches)): ?><option value="<?= (int) $batch['id_batch']; ?>">Batch #<?= (int) $batch['id_batch']; ?> · <?= htmlspecialchars($batch['nama_tanaman'], ENT_QUOTES, 'UTF-8'); ?></option><?php endwhile; ?></select><br><br>
             <label>Bahan:</label><br><select name="id_bahan" required><option value="">Pilih bahan</option><?php while ($material = mysqli_fetch_assoc($materials)): ?><option value="<?= (int) $material['id_bahan']; ?>"><?= htmlspecialchars($material['nama_bahan'], ENT_QUOTES, 'UTF-8'); ?> · Stok <?= number_format((float) $material['stok'], 2, ',', '.'); ?> <?= htmlspecialchars($material['satuan'], ENT_QUOTES, 'UTF-8'); ?></option><?php endwhile; ?></select><br><br>
             <label>Jumlah dipakai:</label><br><input type="number" name="jumlah" min="0.01" step="0.01" required><br><br>
             <label>Tanggal pemakaian:</label><br><input type="date" name="tanggal" value="<?= date('Y-m-d'); ?>" required><br><br>
             <button type="submit" name="tambah_pemakaian" value="1">Simpan pemakaian</button>
         </form>
+        <?php endif; ?>
 
         <h3>Riwayat pemakaian</h3>
         <div class="data-table-wrap">
             <table class="data-table data-table-compact">
-                <thead><tr><th>Tanggal</th><th>Batch</th><th>Bahan</th><th>Jumlah</th><th>Aksi</th></tr></thead>
+                <thead>
+                    <tr>
+                        <?php if ($is_admin): ?><th>Kebun Mitra</th><?php endif; ?>
+                        <th>Tanggal</th>
+                        <th>Batch</th>
+                        <th>Bahan</th>
+                        <th>Jumlah</th>
+                        <?php if (!$is_admin): ?><th>Aksi</th><?php endif; ?>
+                    </tr>
+                </thead>
                 <tbody>
                     <?php if (mysqli_num_rows($usages) === 0): ?><tr><td colspan="5">Belum ada riwayat pemakaian.</td></tr><?php endif; ?>
                     <?php while ($usage = mysqli_fetch_assoc($usages)): ?>
                         <tr>
+                            <?php if ($is_admin): ?><td><strong><?= htmlspecialchars($usage['nama_kebun'], ENT_QUOTES, 'UTF-8'); ?></strong></td><?php endif; ?>
                             <td><?= htmlspecialchars($usage['tanggal'], ENT_QUOTES, 'UTF-8'); ?></td>
-                            <td>#<?= (int) $usage['id_batch']; ?></td>
+                            <td>#<?= (int) $usage['id_batch']; ?> · <?= htmlspecialchars($usage['nama_tanaman'], ENT_QUOTES, 'UTF-8'); ?></td>
                             <td><?= htmlspecialchars($usage['nama_bahan'], ENT_QUOTES, 'UTF-8'); ?></td>
                             <td><?= number_format((float) $usage['jumlah'], 2, ',', '.'); ?> <?= htmlspecialchars($usage['satuan'], ENT_QUOTES, 'UTF-8'); ?></td>
+                            <?php if (!$is_admin): ?>
                             <td>
                                 <form method="post" class="inline-action-form" onsubmit="return confirm('Hapus catatan ini dan kembalikan stok bahan?');">
                                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
@@ -210,6 +227,7 @@ if (!$batches || !$materials || !$usages) {
                                     <button type="submit" name="hapus_pemakaian" value="1">Hapus</button>
                                 </form>
                             </td>
+                            <?php endif; ?>
                         </tr>
                     <?php endwhile; ?>
                 </tbody>

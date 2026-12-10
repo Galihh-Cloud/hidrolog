@@ -3,82 +3,158 @@ require_once '../auth/role_guard.php';
 require_roles(['admin', 'petani'], '../auth/login.php', 'pelanggan.php');
 require '../config/koneksi.php';
 
+if (empty($_SESSION['csrf_token'])) {
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+}
+
 $id_user_login = (int) $_SESSION['id_user'];
-$is_admin = $_SESSION['role'] === 'admin';
+$is_admin = ($_SESSION['role'] ?? '') === 'admin';
+$batas_gratis = (int) BATAS_INSTALASI_GRATIS;
+
+// Cek status paket langganan petani
+$paket_petani = 'gratis';
+$jumlah_instalasi_petani = 0;
+if (!$is_admin) {
+    $stmt_paket = mysqli_prepare($conn, 'SELECT paket_langganan, pro_berlaku_hingga FROM users WHERE id_user = ?');
+    mysqli_stmt_bind_param($stmt_paket, 'i', $id_user_login);
+    mysqli_stmt_execute($stmt_paket);
+    $u_paket = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt_paket));
+    mysqli_stmt_close($stmt_paket);
+
+    if ($u_paket) {
+        $paket_petani = $u_paket['paket_langganan'] ?? 'gratis';
+        if ($paket_petani === 'pro' && !empty($u_paket['pro_berlaku_hingga']) && $u_paket['pro_berlaku_hingga'] < date('Y-m-d')) {
+            $paket_petani = 'gratis';
+        }
+    }
+
+    $stmt_cnt = mysqli_prepare($conn, 'SELECT COUNT(*) AS total FROM instalasi WHERE id_user = ?');
+    mysqli_stmt_bind_param($stmt_cnt, 'i', $id_user_login);
+    mysqli_stmt_execute($stmt_cnt);
+    $row_cnt = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt_cnt));
+    $jumlah_instalasi_petani = (int) ($row_cnt['total'] ?? 0);
+    mysqli_stmt_close($stmt_cnt);
+}
+
+$error = '';
 
 // proses tambah data (create)
-if (isset($_POST['tambah'])) {
-    $nama_instalasi   = mysqli_real_escape_string($conn, $_POST['nama_instalasi']);
-    $lokasi           = mysqli_real_escape_string($conn, $_POST['lokasi']);
-    $kapasitas_lubang = (int) $_POST['kapasitas_lubang'];
-    $id_sistem        = (int) $_POST['id_sistem'];
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['tambah'])) {
+    $token = (string) ($_POST['csrf_token'] ?? '');
+    $nama_instalasi   = trim((string) ($_POST['nama_instalasi'] ?? ''));
+    $lokasi           = trim((string) ($_POST['lokasi'] ?? ''));
+    $kapasitas_lubang = (int) ($_POST['kapasitas_lubang'] ?? 0);
+    $id_sistem        = (int) ($_POST['id_sistem'] ?? 0);
 
-    $query_tambah = "INSERT INTO instalasi (nama_instalasi, lokasi, kapasitas_lubang, id_sistem, id_user) 
-                     VALUES ('$nama_instalasi', '$lokasi', '$kapasitas_lubang', '$id_sistem', '$id_user_login')";
-
-    if (mysqli_query($conn, $query_tambah)) {
-        header("Location: instalasi.php?pesan=berhasil_tambah");
-        exit;
+    if (!hash_equals($_SESSION['csrf_token'], $token)) {
+        $error = 'Sesi formulir tidak valid. Muat ulang halaman lalu coba kembali.';
+    } elseif (!$is_admin && $paket_petani === 'gratis' && $jumlah_instalasi_petani >= $batas_gratis) {
+        $error = "Batas kuota akun Gratis maksimal $batas_gratis instalasi sudah tercapai. Upgrade ke Paket Pro di menu Profil Petani untuk instalasi tanpa batas.";
+    } elseif ($nama_instalasi === '' || $lokasi === '' || $kapasitas_lubang < 1 || $id_sistem < 1) {
+        $error = 'Lengkapi seluruh data instalasi dengan valid.';
     } else {
-        $error = "Gagal menambah data: " . mysqli_error($conn);
+        $stmt = mysqli_prepare($conn, 'INSERT INTO instalasi (nama_instalasi, lokasi, kapasitas_lubang, id_sistem, id_user) VALUES (?, ?, ?, ?, ?)');
+        mysqli_stmt_bind_param($stmt, 'ssiii', $nama_instalasi, $lokasi, $kapasitas_lubang, $id_sistem, $id_user_login);
+        if (mysqli_stmt_execute($stmt)) {
+            mysqli_stmt_close($stmt);
+            header('Location: instalasi.php?pesan=berhasil_tambah');
+            exit;
+        }
+        $error = 'Gagal menambah data instalasi.';
+        mysqli_stmt_close($stmt);
     }
 }
 
 // proses ubah data (update)
-if (isset($_POST['update'])) {
-    $id_instalasi     = (int) $_POST['id_instalasi'];
-    $nama_instalasi   = mysqli_real_escape_string($conn, $_POST['nama_instalasi']);
-    $lokasi           = mysqli_real_escape_string($conn, $_POST['lokasi']);
-    $kapasitas_lubang = (int) $_POST['kapasitas_lubang'];
-    $id_sistem        = (int) $_POST['id_sistem'];
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update'])) {
+    $token = (string) ($_POST['csrf_token'] ?? '');
+    $id_instalasi     = (int) ($_POST['id_instalasi'] ?? 0);
+    $nama_instalasi   = trim((string) ($_POST['nama_instalasi'] ?? ''));
+    $lokasi           = trim((string) ($_POST['lokasi'] ?? ''));
+    $kapasitas_lubang = (int) ($_POST['kapasitas_lubang'] ?? 0);
+    $id_sistem        = (int) ($_POST['id_sistem'] ?? 0);
 
-    $where_owner = $is_admin ? "" : " AND (id_user = '$id_user_login' OR id_user IS NULL)";
-    $query_update = "UPDATE instalasi SET 
-                        nama_instalasi = '$nama_instalasi',
-                        lokasi = '$lokasi',
-                        kapasitas_lubang = '$kapasitas_lubang',
-                        id_sistem = '$id_sistem'
-                     WHERE id_instalasi = '$id_instalasi' $where_owner";
-
-    if (mysqli_query($conn, $query_update)) {
-        header("Location: instalasi.php?pesan=berhasil_update");
-        exit;
+    if (!hash_equals($_SESSION['csrf_token'], $token)) {
+        $error = 'Sesi formulir tidak valid. Muat ulang halaman lalu coba kembali.';
+    } elseif ($id_instalasi < 1 || $nama_instalasi === '' || $lokasi === '' || $kapasitas_lubang < 1 || $id_sistem < 1) {
+        $error = 'Lengkapi seluruh data instalasi dengan valid.';
     } else {
-        $error = "Gagal mengubah data: " . mysqli_error($conn);
+        if ($is_admin) {
+            $stmt = mysqli_prepare($conn, 'UPDATE instalasi SET nama_instalasi = ?, lokasi = ?, kapasitas_lubang = ?, id_sistem = ? WHERE id_instalasi = ?');
+            mysqli_stmt_bind_param($stmt, 'ssiii', $nama_instalasi, $lokasi, $kapasitas_lubang, $id_sistem, $id_instalasi);
+        } else {
+            $stmt = mysqli_prepare($conn, 'UPDATE instalasi SET nama_instalasi = ?, lokasi = ?, kapasitas_lubang = ?, id_sistem = ? WHERE id_instalasi = ? AND (id_user = ? OR id_user IS NULL)');
+            mysqli_stmt_bind_param($stmt, 'ssiiii', $nama_instalasi, $lokasi, $kapasitas_lubang, $id_sistem, $id_instalasi, $id_user_login);
+        }
+
+        if (mysqli_stmt_execute($stmt)) {
+            mysqli_stmt_close($stmt);
+            header('Location: instalasi.php?pesan=berhasil_update');
+            exit;
+        }
+        $error = 'Gagal mengubah data instalasi.';
+        mysqli_stmt_close($stmt);
     }
 }
 
-// proses hapus data (delete)
-if (isset($_GET['hapus'])) {
-    $id_hapus = (int) $_GET['hapus'];
-    $where_owner = $is_admin ? "" : " AND (id_user = '$id_user_login' OR id_user IS NULL)";
-    $query_hapus = "DELETE FROM instalasi WHERE id_instalasi = '$id_hapus' $where_owner";
+// proses hapus data (delete via POST + CSRF)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['hapus'])) {
+    $token = (string) ($_POST['csrf_token'] ?? '');
+    $id_hapus = (int) ($_POST['id_instalasi'] ?? 0);
 
-    if (mysqli_query($conn, $query_hapus)) {
-        header("Location: instalasi.php?pesan=berhasil_hapus");
-        exit;
+    if (!hash_equals($_SESSION['csrf_token'], $token)) {
+        $error = 'Sesi formulir tidak valid. Muat ulang halaman lalu coba kembali.';
+    } elseif ($id_hapus < 1) {
+        $error = 'ID instalasi tidak valid.';
     } else {
-        $error = "Gagal menghapus data (kemungkinan instalasi masih dipakai di Batch Tanam): " . mysqli_error($conn);
+        try {
+            if ($is_admin) {
+                $stmt = mysqli_prepare($conn, 'DELETE FROM instalasi WHERE id_instalasi = ?');
+                mysqli_stmt_bind_param($stmt, 'i', $id_hapus);
+            } else {
+                $stmt = mysqli_prepare($conn, 'DELETE FROM instalasi WHERE id_instalasi = ? AND (id_user = ? OR id_user IS NULL)');
+                mysqli_stmt_bind_param($stmt, 'ii', $id_hapus, $id_user_login);
+            }
+            if (mysqli_stmt_execute($stmt)) {
+                mysqli_stmt_close($stmt);
+                header('Location: instalasi.php?pesan=berhasil_hapus');
+                exit;
+            }
+            mysqli_stmt_close($stmt);
+            $error = 'Gagal menghapus data instalasi.';
+        } catch (Throwable $e) {
+            $error = 'Gagal menghapus data (kemungkinan instalasi masih dipakai di Batch Tanam).';
+        }
     }
 }
 
-// ambil data untuk di edit
+// ambil data untuk di edit (dengan validasi kepemilikan)
 $data_edit = null;
 if (isset($_GET['edit'])) {
     $id_edit = (int) $_GET['edit'];
-    $res_edit = mysqli_query($conn, "SELECT * FROM instalasi WHERE id_instalasi = '$id_edit'");
-    $data_edit = mysqli_fetch_assoc($res_edit);
+    if ($is_admin) {
+        $stmt_edit = mysqli_prepare($conn, 'SELECT * FROM instalasi WHERE id_instalasi = ?');
+        mysqli_stmt_bind_param($stmt_edit, 'i', $id_edit);
+    } else {
+        $stmt_edit = mysqli_prepare($conn, 'SELECT * FROM instalasi WHERE id_instalasi = ? AND (id_user = ? OR id_user IS NULL)');
+        mysqli_stmt_bind_param($stmt_edit, 'ii', $id_edit, $id_user_login);
+    }
+    mysqli_stmt_execute($stmt_edit);
+    $data_edit = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt_edit));
+    mysqli_stmt_close($stmt_edit);
 }
 
 // ambil data dropdown sistem hidroponik & tabel instalasi (join)
-$result_sistem = mysqli_query($conn, "SELECT * FROM sistem_hidroponik ORDER BY nama_sistem ASC");
-$filter_instalasi = $is_admin ? "" : "WHERE instalasi.id_user = '$id_user_login' OR instalasi.id_user IS NULL";
+$filter_sistem = $is_admin ? '' : "WHERE id_user = $id_user_login OR id_user IS NULL";
+$result_sistem = mysqli_query($conn, "SELECT * FROM sistem_hidroponik $filter_sistem ORDER BY nama_sistem ASC");
+$filter_instalasi = $is_admin ? '' : "WHERE instalasi.id_user = $id_user_login OR instalasi.id_user IS NULL";
 $result_instalasi = mysqli_query($conn, "SELECT instalasi.*, sistem_hidroponik.nama_sistem, users.nama AS nama_pemilik, users.nama_kebun 
                                          FROM instalasi 
                                          JOIN sistem_hidroponik ON instalasi.id_sistem = sistem_hidroponik.id_sistem 
                                          LEFT JOIN users ON instalasi.id_user = users.id_user
                                          $filter_instalasi
                                          ORDER BY instalasi.id_instalasi ASC");
+$kuota_penuh = (!$is_admin && $paket_petani === 'gratis' && $jumlah_instalasi_petani >= $batas_gratis && !$data_edit);
 ?>
 
 <!DOCTYPE html>
@@ -107,8 +183,22 @@ $result_instalasi = mysqli_query($conn, "SELECT instalasi.*, sistem_hidroponik.n
     <h1>Data Master Instalasi Hidroponik</h1>
     <p>Kelola lokasi, kapasitas tanam, dan sistem hidroponik yang digunakan.</p>
 
+    <?php if (!$is_admin): ?>
+        <div class="dashboard-panel" style="margin-bottom:18px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+            <div>
+                <strong>Kuota Instalasi Paket <?= $paket_petani === 'pro' ? 'Pro (Tanpa Batas)' : 'Gratis'; ?>:</strong>
+                <span><?= $jumlah_instalasi_petani; ?><?= $paket_petani === 'gratis' ? " / $batas_gratis instalasi terpakai" : ' instalasi aktif'; ?></span>
+            </div>
+            <?php if ($paket_petani === 'gratis'): ?>
+                <a href="profil_petani.php#paket-pro" class="form-submit" style="text-decoration:none;">Upgrade Pro (Unlimited + Laporan PDF)</a>
+            <?php else: ?>
+                <a href="laporan_bulanan.php" class="form-submit" style="text-decoration:none;">Cetak Laporan Bulanan (PDF)</a>
+            <?php endif; ?>
+        </div>
+    <?php endif; ?>
+
     <?php if (isset($_GET['pesan'])): ?>
-        <p style="color: green;">
+        <p class="form-message is-success" role="status">
             <?php
             if ($_GET['pesan'] == 'berhasil_tambah') echo "Data instalasi berhasil ditambahkan!";
             elseif ($_GET['pesan'] == 'berhasil_update') echo "Data instalasi berhasil diperbarui!";
@@ -117,43 +207,50 @@ $result_instalasi = mysqli_query($conn, "SELECT instalasi.*, sistem_hidroponik.n
         </p>
     <?php endif; ?>
 
-    <?php if (isset($error)): ?>
-        <p style="color: red;"><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8'); ?></p>
+    <?php if ($error !== ''): ?>
+        <p class="form-message is-error" role="alert"><?= htmlspecialchars($error, ENT_QUOTES, 'UTF-8'); ?></p>
     <?php endif; ?>
 
     <!-- FORM TAMBAH / EDIT INSTALASI -->
     <h3><?= $data_edit ? "Edit Data Instalasi" : "Tambah Instalasi Baru"; ?></h3>
-    <form method="POST" action="instalasi.php">
-        <?php if ($data_edit): ?>
-            <input type="hidden" name="id_instalasi" value="<?= $data_edit['id_instalasi']; ?>">
-        <?php endif; ?>
+    <?php if ($kuota_penuh): ?>
+        <p class="form-message is-error" role="alert">
+            Anda sudah mencapai batas maksimal <strong><?= $batas_gratis; ?> instalasi</strong> untuk akun Gratis. Silakan <a href="profil_petani.php#paket-pro">Upgrade ke Paket Pro</a> untuk membuka instalasi tanpa batas, badge Mitra Unggulan, dan ekspor laporan PDF bulanan.
+        </p>
+    <?php else: ?>
+        <form method="POST" action="instalasi.php">
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
+            <?php if ($data_edit): ?>
+                <input type="hidden" name="id_instalasi" value="<?= (int) $data_edit['id_instalasi']; ?>">
+            <?php endif; ?>
 
-        <label>Nama Instalasi (contoh: GH-A Rak 2):</label><br>
-        <input type="text" name="nama_instalasi" required value="<?= $data_edit ? htmlspecialchars($data_edit['nama_instalasi'], ENT_QUOTES, 'UTF-8') : ''; ?>"><br><br>
+            <label>Nama Instalasi (contoh: GH-A Rak 2):</label><br>
+            <input type="text" name="nama_instalasi" required value="<?= $data_edit ? htmlspecialchars($data_edit['nama_instalasi'], ENT_QUOTES, 'UTF-8') : ''; ?>"><br><br>
 
-        <label>Lokasi:</label><br>
-        <input type="text" name="lokasi" required value="<?= $data_edit ? htmlspecialchars($data_edit['lokasi'], ENT_QUOTES, 'UTF-8') : ''; ?>"><br><br>
+            <label>Lokasi:</label><br>
+            <input type="text" name="lokasi" required value="<?= $data_edit ? htmlspecialchars($data_edit['lokasi'], ENT_QUOTES, 'UTF-8') : ''; ?>"><br><br>
 
-        <label>Kapasitas Lubang Tanam:</label><br>
-        <input type="number" name="kapasitas_lubang" required value="<?= $data_edit ? (int) $data_edit['kapasitas_lubang'] : ''; ?>"><br><br>
+            <label>Kapasitas Lubang Tanam:</label><br>
+            <input type="number" name="kapasitas_lubang" min="1" required value="<?= $data_edit ? (int) $data_edit['kapasitas_lubang'] : ''; ?>"><br><br>
 
-        <label>Sistem Hidroponik:</label><br>
-        <select name="id_sistem" required>
-            <option value="">-- Pilih Sistem --</option>
-            <?php while ($sis = mysqli_fetch_assoc($result_sistem)): ?>
-                <option value="<?= $sis['id_sistem']; ?>" <?= ($data_edit && $data_edit['id_sistem'] == $sis['id_sistem']) ? 'selected' : ''; ?>>
-                    <?= htmlspecialchars($sis['nama_sistem']); ?>
-                </option>
-            <?php endwhile; ?>
-        </select><br><br>
+            <label>Sistem Hidroponik:</label><br>
+            <select name="id_sistem" required>
+                <option value="">-- Pilih Sistem --</option>
+                <?php while ($sis = mysqli_fetch_assoc($result_sistem)): ?>
+                    <option value="<?= (int) $sis['id_sistem']; ?>" <?= ($data_edit && $data_edit['id_sistem'] == $sis['id_sistem']) ? 'selected' : ''; ?>>
+                        <?= htmlspecialchars($sis['nama_sistem'], ENT_QUOTES, 'UTF-8'); ?>
+                    </option>
+                <?php endwhile; ?>
+            </select><br><br>
 
-        <?php if ($data_edit): ?>
-            <button type="submit" name="update">Simpan Perubahan</button>
-            <a href="instalasi.php">Batal</a>
-        <?php else: ?>
-            <button type="submit" name="tambah">Tambah Instalasi</button>
-        <?php endif; ?>
-    </form>
+            <?php if ($data_edit): ?>
+                <button type="submit" name="update" value="1">Simpan Perubahan</button>
+                <a href="instalasi.php">Batal</a>
+            <?php else: ?>
+                <button type="submit" name="tambah" value="1">Tambah Instalasi</button>
+            <?php endif; ?>
+        </form>
+    <?php endif; ?>
 
     <hr>
 
@@ -176,14 +273,18 @@ $result_instalasi = mysqli_query($conn, "SELECT instalasi.*, sistem_hidroponik.n
             <?php $no = 1; while ($row = mysqli_fetch_assoc($result_instalasi)): ?>
             <tr>
                 <td><?= $no++; ?></td>
-                <td><?= htmlspecialchars($row['nama_instalasi']); ?></td>
-                <td><?= htmlspecialchars($row['nama_kebun'] ?: ($row['nama_pemilik'] ?: 'Kebun Utama')); ?></td>
-                <td><?= htmlspecialchars($row['lokasi']); ?></td>
+                <td><?= htmlspecialchars($row['nama_instalasi'], ENT_QUOTES, 'UTF-8'); ?></td>
+                <td><?= htmlspecialchars($row['nama_kebun'] ?: ($row['nama_pemilik'] ?: 'Kebun Utama'), ENT_QUOTES, 'UTF-8'); ?></td>
+                <td><?= htmlspecialchars($row['lokasi'], ENT_QUOTES, 'UTF-8'); ?></td>
                 <td><?= (int) $row['kapasitas_lubang']; ?> lubang</td>
-                <td><?= htmlspecialchars($row['nama_sistem']); ?></td>
+                <td><?= htmlspecialchars($row['nama_sistem'], ENT_QUOTES, 'UTF-8'); ?></td>
                 <td>
-                    <a href="instalasi.php?edit=<?= $row['id_instalasi']; ?>">Edit</a>
-                    <a href="instalasi.php?hapus=<?= $row['id_instalasi']; ?>" onclick="return confirm('Yakin ingin menghapus instalasi ini?');">Hapus</a>
+                    <a href="instalasi.php?edit=<?= (int) $row['id_instalasi']; ?>">Edit</a>
+                    <form method="post" class="inline-action-form" onsubmit="return confirm('Yakin ingin menghapus instalasi ini?');">
+                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
+                        <input type="hidden" name="id_instalasi" value="<?= (int) $row['id_instalasi']; ?>">
+                        <button type="submit" name="hapus" value="1">Hapus</button>
+                    </form>
                 </td>
             </tr>
             <?php endwhile; ?>

@@ -173,8 +173,8 @@ CREATE TABLE `instalasi` (
 --
 
 INSERT INTO `instalasi` (`id_instalasi`, `nama_instalasi`, `lokasi`, `kapasitas_lubang`, `id_user`, `id_sistem`) VALUES
-(1, 'GH-A Rak 1', 'Greenhouse Utama', 200, NULL, 1),
-(2, 'GH-B Bak 1', 'Greenhouse Samping', 150, NULL, 2);
+(1, 'GH-A Rak 1', 'Greenhouse Utama', 200, 2, 1),
+(2, 'GH-B Bak 1', 'Greenhouse Samping', 150, 2, 2);
 
 -- --------------------------------------------------------
 
@@ -326,6 +326,8 @@ CREATE TABLE `penjualan` (
   `kurir_pengiriman` varchar(100) DEFAULT NULL,
   `nomor_resi` varchar(100) DEFAULT NULL,
   `catatan_pengiriman` varchar(255) DEFAULT NULL,
+  `biaya_layanan` decimal(12,2) NOT NULL DEFAULT '2000.00',
+  `komisi_platform` decimal(12,2) NOT NULL DEFAULT '0.00',
   `diperbarui_pada` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -333,11 +335,29 @@ CREATE TABLE `penjualan` (
 -- Dumping data for table `penjualan`
 --
 
-INSERT INTO `penjualan` (`id_penjualan`, `tanggal`, `id_pelanggan`, `id_user`, `status_pesanan`, `kurir_pengiriman`, `nomor_resi`, `catatan_pengiriman`, `diperbarui_pada`) VALUES
-(1, '2026-12-01 14:00:00', 1, 2, 'Diproses', NULL, NULL, NULL, '2026-12-06 10:08:43'),
-(2, '2026-12-02 10:30:00', 2, 2, 'Diproses', NULL, NULL, NULL, '2026-12-06 10:08:43'),
-(3, '2026-12-06 03:22:00', 1, 1, 'Dikirim', 'Kurir Internal', 'HDL-20261206-03', NULL, '2026-12-06 10:34:11'),
-(4, '2026-12-06 19:16:31', 1, 1, 'Dikirim', 'JNE', 'HDL-20261206-03', NULL, '2026-12-06 19:17:49');
+INSERT INTO `penjualan` (`id_penjualan`, `tanggal`, `id_pelanggan`, `id_user`, `status_pesanan`, `kurir_pengiriman`, `nomor_resi`, `catatan_pengiriman`, `biaya_layanan`, `komisi_platform`, `diperbarui_pada`) VALUES
+(1, '2026-12-01 14:00:00', 1, 2, 'Diproses', NULL, NULL, NULL, '2000.00', '0.00', '2026-12-06 10:08:43'),
+(2, '2026-12-02 10:30:00', 2, 2, 'Diproses', NULL, NULL, NULL, '2000.00', '0.00', '2026-12-06 10:08:43'),
+(3, '2026-12-06 03:22:00', 1, 1, 'Dikirim', 'Kurir Internal', 'HDL-20261206-03', NULL, '2000.00', '0.00', '2026-12-06 10:34:11'),
+(4, '2026-12-06 19:16:31', 1, 1, 'Dikirim', 'JNE', 'HDL-20261206-03', NULL, '2000.00', '0.00', '2026-12-06 19:17:49');
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `komplain_pesanan`
+--
+
+CREATE TABLE `komplain_pesanan` (
+  `id_komplain` int NOT NULL,
+  `id_penjualan` int NOT NULL,
+  `id_pelanggan` int NOT NULL,
+  `kategori` varchar(100) NOT NULL,
+  `deskripsi` text NOT NULL,
+  `status_komplain` varchar(30) NOT NULL DEFAULT 'Menunggu Tanggapan',
+  `tanggapan_penjual` text,
+  `dibuat_pada` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `ditanggapi_pada` datetime DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- --------------------------------------------------------
 
@@ -411,17 +431,18 @@ CREATE TABLE `tanaman` (
   `ph_max` decimal(4,2) DEFAULT NULL,
   `ppm_min` int DEFAULT NULL,
   `ppm_max` int DEFAULT NULL,
-  `gambar` varchar(255) DEFAULT NULL
+  `gambar` varchar(255) DEFAULT NULL,
+  `id_user` int DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 --
 -- Dumping data for table `tanaman`
 --
 
-INSERT INTO `tanaman` (`id_tanaman`, `nama_tanaman`, `umur_panen_hari`, `ph_min`, `ph_max`, `ppm_min`, `ppm_max`, `gambar`) VALUES
-(1, 'Selada Hijau', 30, '5.50', '6.50', 560, 840, NULL),
-(2, 'Pakcoy', 28, '6.00', '7.00', 1050, 1400, 'tanaman_1796553170_bf5e32e7.jpg'),
-(4, 'Bayam ', 25, '5.50', '6.50', 30, 42, 'tanaman_1796553046_73613991.jpg');
+INSERT INTO `tanaman` (`id_tanaman`, `nama_tanaman`, `umur_panen_hari`, `ph_min`, `ph_max`, `ppm_min`, `ppm_max`, `gambar`, `id_user`) VALUES
+(1, 'Selada Hijau', 30, '5.50', '6.50', 560, 840, NULL, 2),
+(2, 'Pakcoy', 28, '6.00', '7.00', 1050, 1400, 'tanaman_1796553170_bf5e32e7.jpg', 2),
+(4, 'Bayam ', 25, '5.50', '6.50', 30, 42, 'tanaman_1796553046_73613991.jpg', 2);
 
 -- --------------------------------------------------------
 
@@ -438,19 +459,20 @@ CREATE TABLE `users` (
   `nama_kebun` varchar(150) DEFAULT NULL,
   `kontak` varchar(50) DEFAULT NULL,
   `alamat_kebun` text,
-  `status_akun` enum('pribadi','pending_mitra','mitra_aktif') NOT NULL DEFAULT 'pribadi'
+  `foto_profil` varchar(255) DEFAULT NULL,
+  `status_akun` enum('pending_mitra','mitra_aktif','beku_jualan') NOT NULL DEFAULT 'pending_mitra'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 --
 -- Dumping data for table `users`
 --
 
-INSERT INTO `users` (`id_user`, `nama`, `username`, `password`, `role`, `nama_kebun`, `kontak`, `alamat_kebun`, `status_akun`) VALUES
-(1, 'Admin HydroLog', 'admin', 'admin123', 'admin', NULL, NULL, NULL, 'pribadi'),
-(2, 'Petani Budi', 'petani', 'petani123', 'petani', NULL, NULL, NULL, 'mitra_aktif'),
-(3, 'Resto Sehat Bandung', 'pelanggan', 'pelanggan123', 'pelanggan', NULL, NULL, NULL, 'pribadi'),
-(4, 'Amelia Ananda Tirtaputri', 'ameliaatirta_', '$2y$12$8Gs0VgRRCcaElwStqroi2.0iCWLwzjUhJNDD.WfLBdY.5q5GXaajK', 'pelanggan', NULL, NULL, NULL, 'pribadi'),
-(5, 'Salma Nabila', 'salmahidroponik', '$2y$12$Xcs.Kev5Mb62XhPayrt6led4QIo1q7u7CxbtQNRtLlRAifV60aKZC', 'petani', NULL, NULL, NULL, 'pribadi');
+INSERT INTO `users` (`id_user`, `nama`, `username`, `password`, `role`, `nama_kebun`, `kontak`, `alamat_kebun`, `foto_profil`, `status_akun`) VALUES
+(1, 'Admin HydroLog', 'admin', 'admin123', 'admin', NULL, NULL, NULL, NULL, 'mitra_aktif'),
+(2, 'Petani Budi', 'petani', 'petani123', 'petani', 'Kebun Budi', NULL, NULL, NULL, 'mitra_aktif'),
+(3, 'Resto Sehat Bandung', 'pelanggan', 'pelanggan123', 'pelanggan', NULL, NULL, NULL, NULL, 'pending_mitra'),
+(4, 'Amelia Ananda Tirtaputri', 'ameliaatirta_', '$2y$12$8Gs0VgRRCcaElwStqroi2.0iCWLwzjUhJNDD.WfLBdY.5q5GXaajK', 'pelanggan', NULL, NULL, NULL, NULL, 'pending_mitra'),
+(5, 'Salma Nabila', 'salmahidroponik', '$2y$12$Xcs.Kev5Mb62XhPayrt6led4QIo1q7u7CxbtQNRtLlRAifV60aKZC', 'petani', NULL, NULL, NULL, NULL, 'pending_mitra');
 
 --
 -- Indexes for dumped tables
@@ -551,6 +573,14 @@ ALTER TABLE `penjualan`
   ADD KEY `id_user` (`id_user`);
 
 --
+-- Indexes for table `komplain_pesanan`
+--
+ALTER TABLE `komplain_pesanan`
+  ADD PRIMARY KEY (`id_komplain`),
+  ADD KEY `id_penjualan` (`id_penjualan`),
+  ADD KEY `id_pelanggan` (`id_pelanggan`);
+
+--
 -- Indexes for table `petani`
 --
 ALTER TABLE `petani`
@@ -573,7 +603,8 @@ ALTER TABLE `sistem_hidroponik`
 -- Indexes for table `tanaman`
 --
 ALTER TABLE `tanaman`
-  ADD PRIMARY KEY (`id_tanaman`);
+  ADD PRIMARY KEY (`id_tanaman`),
+  ADD KEY `fk_tanaman_user` (`id_user`);
 
 --
 -- Indexes for table `users`
@@ -633,6 +664,12 @@ ALTER TABLE `pelanggan`
 --
 ALTER TABLE `penjualan`
   MODIFY `id_penjualan` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=5;
+
+--
+-- AUTO_INCREMENT for table `komplain_pesanan`
+--
+ALTER TABLE `komplain_pesanan`
+  MODIFY `id_komplain` int NOT NULL AUTO_INCREMENT;
 
 --
 -- AUTO_INCREMENT for table `sistem_hidroponik`
@@ -728,6 +765,13 @@ ALTER TABLE `penjualan`
   ADD CONSTRAINT `penjualan_ibfk_2` FOREIGN KEY (`id_user`) REFERENCES `users` (`id_user`);
 
 --
+-- Constraints for table `komplain_pesanan`
+--
+ALTER TABLE `komplain_pesanan`
+  ADD CONSTRAINT `komplain_pesanan_ibfk_1` FOREIGN KEY (`id_penjualan`) REFERENCES `penjualan` (`id_penjualan`),
+  ADD CONSTRAINT `komplain_pesanan_ibfk_2` FOREIGN KEY (`id_pelanggan`) REFERENCES `pelanggan` (`id_pelanggan`);
+
+--
 -- Constraints for table `petani`
 --
 ALTER TABLE `petani`
@@ -739,6 +783,12 @@ ALTER TABLE `petani`
 ALTER TABLE `serangan_hama`
   ADD CONSTRAINT `serangan_hama_ibfk_1` FOREIGN KEY (`id_batch`) REFERENCES `batch_tanam` (`id_batch`),
   ADD CONSTRAINT `serangan_hama_ibfk_2` FOREIGN KEY (`id_hama`) REFERENCES `hama_penyakit` (`id_hama`);
+
+--
+-- Constraints for table `tanaman`
+--
+ALTER TABLE `tanaman`
+  ADD CONSTRAINT `fk_tanaman_user` FOREIGN KEY (`id_user`) REFERENCES `users` (`id_user`) ON DELETE SET NULL;
 COMMIT;
 
 /*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;

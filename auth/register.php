@@ -27,7 +27,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['register'])) {
 
     if (!hash_equals($_SESSION['csrf_token'], $token)) {
         $error = 'Sesi formulir tidak valid. Muat ulang halaman lalu coba kembali.';
-    } elseif (!in_array($tipe_akun, ['pelanggan', 'petani_pribadi', 'petani_mitra'], true)) {
+    } elseif (!in_array($tipe_akun, ['pelanggan', 'petani_mitra'], true)) {
         $error = 'Jenis akun yang dipilih tidak valid.';
     } elseif (preg_match('/^.{1,100}$/u', $name) !== 1) {
         $error = 'Nama wajib diisi dan maksimal 100 karakter.';
@@ -38,17 +38,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['register'])) {
     } elseif ($password !== $password_confirmation) {
         $error = 'Konfirmasi kata sandi tidak cocok.';
     } elseif ($tipe_akun === 'petani_mitra' && ($nama_kebun === '' || $kontak === '' || $alamat_kebun === '')) {
-        $error = 'Untuk mendaftar sebagai Mitra Penjual, Nama Kebun, Kontak, dan Alamat Kebun wajib diisi.';
+        $error = 'Nama Kebun, Kontak, dan Alamat Kebun wajib diisi lengkap untuk mendaftar sebagai Mitra Petani.';
     } else {
         try {
             mysqli_begin_transaction($conn);
-
             $password_hash = password_hash($password, PASSWORD_DEFAULT);
 
             if ($tipe_akun === 'pelanggan') {
                 $user_statement = mysqli_prepare(
                     $conn,
-                    "INSERT INTO users (nama, username, password, role, status_akun) VALUES (?, ?, ?, 'pelanggan', 'pribadi')"
+                    "INSERT INTO users (nama, username, password, role, status_akun) VALUES (?, ?, ?, 'pelanggan', NULL)"
                 );
                 if (!$user_statement) {
                     throw new RuntimeException(mysqli_error($conn));
@@ -82,19 +81,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['register'])) {
                 header('Location: ../pages/pelanggan.php');
                 exit;
             } else {
-                $status_akun = $tipe_akun === 'petani_mitra' ? 'pending_mitra' : 'pribadi';
-                $kebun_db = $nama_kebun === '' ? null : $nama_kebun;
-                $kontak_db = $kontak === '' ? null : $kontak;
-                $alamat_db = $alamat_kebun === '' ? null : $alamat_kebun;
-
                 $user_statement = mysqli_prepare(
                     $conn,
-                    "INSERT INTO users (nama, username, password, role, nama_kebun, kontak, alamat_kebun, status_akun) VALUES (?, ?, ?, 'petani', ?, ?, ?, ?)"
+                    "INSERT INTO users (nama, username, password, role, nama_kebun, kontak, alamat_kebun, status_akun) VALUES (?, ?, ?, 'petani', ?, ?, ?, 'pending_mitra')"
                 );
                 if (!$user_statement) {
                     throw new RuntimeException(mysqli_error($conn));
                 }
-                mysqli_stmt_bind_param($user_statement, 'sssssss', $name, $username, $password_hash, $kebun_db, $kontak_db, $alamat_db, $status_akun);
+                mysqli_stmt_bind_param($user_statement, 'ssssss', $name, $username, $password_hash, $nama_kebun, $kontak, $alamat_kebun);
                 if (!mysqli_stmt_execute($user_statement)) {
                     throw new RuntimeException(mysqli_stmt_error($user_statement));
                 }
@@ -143,7 +137,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['register'])) {
         <div class="story-content">
             <div class="story-copy">
                 <h1>Ekosistem hidroponik dari kebun ke meja Anda.</h1>
-                <p>Daftar sebagai pelanggan untuk memesan sayur segar, atau bergabung sebagai petani untuk mencatat budidaya dan menjual hasil panen.</p>
+                <p>Daftar sebagai pelanggan untuk memesan sayur segar, atau bergabung sebagai mitra petani untuk mencatat budidaya dan menjual hasil panen.</p>
             </div>
         </div>
     </section>
@@ -163,8 +157,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['register'])) {
                 <label for="tipe_akun">Daftar sebagai</label>
                 <select id="tipe_akun" name="tipe_akun" style="width:100%; padding:12px; border-radius:10px; border:1px solid rgba(255,255,255,0.2); background:rgba(13,43,29,0.8); color:#fff; margin-bottom:14px;">
                     <option value="pelanggan" <?= $tipe_akun === 'pelanggan' ? 'selected' : ''; ?>>Pelanggan (Pembeli Hasil Panen)</option>
-                    <option value="petani_pribadi" <?= $tipe_akun === 'petani_pribadi' ? 'selected' : ''; ?>>Petani Rumahan / Hobi (Catatan Pribadi)</option>
-                    <option value="petani_mitra" <?= $tipe_akun === 'petani_mitra' ? 'selected' : ''; ?>>Mitra Petani Penjual (Budidaya &amp; Jualan)</option>
+                    <option value="petani_mitra" <?= $tipe_akun === 'petani_mitra' ? 'selected' : ''; ?>>Mitra Petani (Budidaya &amp; Penjual)</option>
                 </select>
 
                 <label for="nama">Nama lengkap</label>
