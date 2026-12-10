@@ -54,7 +54,9 @@ if (isset($_GET['pesan']) && $_GET['pesan'] === 'berhasil_pesan') {
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['kirim_komplain'])) {
     $token = (string) ($_POST['csrf_token'] ?? '');
     $id_penjualan_komplain = (int) ($_POST['id_penjualan'] ?? 0);
-    $kategori_komplain = trim((string) ($_POST['kategori'] ?? ''));
+    $kategori_pilihan = trim((string) ($_POST['kategori'] ?? ''));
+    $kategori_custom = trim((string) ($_POST['kategori_custom'] ?? ''));
+    $kategori_komplain = $kategori_pilihan === '__custom__' ? $kategori_custom : $kategori_pilihan;
     $deskripsi_komplain = trim((string) ($_POST['deskripsi'] ?? ''));
 
     if (!hash_equals($_SESSION['csrf_token'], $token)) {
@@ -351,8 +353,25 @@ $notifications = array_slice($notifications, 0, 3, true);
 
         <section class="customer-section" id="katalog" aria-labelledby="catalog-title">
             <div class="dashboard-section-heading">
-                <h2 id="catalog-title">Katalog Hasil Panen</h2>
-                <p>Pilih produk panen yang tersedia dan masukkan berat (kg) untuk langsung membuat pesanan (harga sudah termasuk biaya layanan platform).</p>
+                <div>
+                    <span class="section-kicker">Belanja Segar</span>
+                    <h2 id="catalog-title">Katalog Hasil Panen</h2>
+                    <p>Pilih produk panen yang tersedia dan masukkan berat (kg) untuk langsung membuat pesanan (harga sudah termasuk biaya layanan platform).</p>
+                </div>
+                <div class="catalog-toolbar" role="search">
+                    <label class="catalog-search">
+                        <span aria-hidden="true">⌕</span>
+                        <input type="search" id="catalog-search-input" placeholder="Cari tanaman..." autocomplete="off">
+                    </label>
+                    <label class="catalog-sort">
+                        <span class="sr-only">Urutkan katalog</span>
+                        <select id="catalog-sort-select" aria-label="Urutkan katalog">
+                            <option value="default">Urutkan</option>
+                            <option value="name">Nama A–Z</option>
+                            <option value="price-low">Harga Terendah</option>
+                        </select>
+                    </label>
+                </div>
             </div>
             <?php if ($order_error): ?>
                 <p class="form-message is-error" role="alert"><?= htmlspecialchars($order_error, ENT_QUOTES, 'UTF-8'); ?></p>
@@ -375,7 +394,7 @@ $notifications = array_slice($notifications, 0, 3, true);
                         $can_order = ($available > 0 && $display_price > 0);
                         $is_pro_seller = ($product['paket_langganan'] ?? 'gratis') === 'pro';
                         ?>
-                        <article class="dashboard-panel customer-product">
+                        <article class="dashboard-panel customer-product" data-name="<?= htmlspecialchars(strtolower($product['nama_tanaman']), ENT_QUOTES, 'UTF-8'); ?>" data-price="<?= $display_price > 0 ? (int) $display_price : 0; ?>">
                             <div class="customer-product-media">
                                 <?php if (!empty($product['gambar'])): ?>
                                     <img src="../assets/images/tanaman/<?= htmlspecialchars($product['gambar'], ENT_QUOTES, 'UTF-8'); ?>" alt="<?= htmlspecialchars($product['nama_tanaman'], ENT_QUOTES, 'UTF-8'); ?>">
@@ -390,10 +409,11 @@ $notifications = array_slice($notifications, 0, 3, true);
                                 <span class="customer-product-lot">Lot #<?= (int) $product['id_panen']; ?></span>
                             </div>
                             <h3><?= htmlspecialchars($product['nama_tanaman'], ENT_QUOTES, 'UTF-8'); ?></h3>
-                            <p style="font-weight:600; color:#1f6f43; margin-bottom:4px;">
-                                🌱 <?= htmlspecialchars($product['nama_kebun'] ?: ($product['nama_petani'] ?: 'Kebun Utama HydroLog'), ENT_QUOTES, 'UTF-8'); ?>
+                            <p class="customer-seller">
+                                <span aria-hidden="true">♧</span>
+                                <?= htmlspecialchars($product['nama_kebun'] ?: ($product['nama_petani'] ?: 'Kebun Utama HydroLog'), ENT_QUOTES, 'UTF-8'); ?>
                                 <?php if ($is_pro_seller): ?>
-                                    <span style="display:inline-block; margin-left:4px; padding:2px 8px; font-size:11px; border-radius:999px; background:#fef3c7; color:#92400e; border:1px solid #f59e0b;">★ Terverifikasi Unggul</span>
+                                    <span class="customer-pro-badge">★ Mitra Unggul</span>
                                 <?php endif; ?>
                             </p>
                             <p><?= htmlspecialchars($product['grade'] ?: 'Grade standar', ENT_QUOTES, 'UTF-8'); ?> · Panen <?= date('d/m/Y', strtotime($product['tgl_panen'])); ?></p>
@@ -469,23 +489,21 @@ $notifications = array_slice($notifications, 0, 3, true);
                             </div>
 
                             <?php if (!empty($komplain_by_order[$id_penjualan])): ?>
-                                <div style="margin-top:14px; display:grid; gap:10px;">
-                                    <strong style="font-size:14px; color:#1f2933;">Riwayat Komplain Pesanan Ini</strong>
+                                <div class="customer-complaint-history">
+                                    <strong>Riwayat Komplain Pesanan Ini</strong>
                                     <?php foreach ($komplain_by_order[$id_penjualan] as $kp): ?>
-                                        <div style="padding:12px 14px; background:#f8faf9; border-radius:10px; border:1px solid #e2e8e5; border-left:4px solid <?= $kp['status_komplain'] === 'Selesai' ? '#1f6f43' : '#d97706'; ?>;">
-                                            <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+                                        <div class="customer-complaint-card <?= $kp['status_komplain'] === 'Selesai' ? 'is-resolved' : 'is-open'; ?>">
+                                            <div class="customer-complaint-heading">
                                                 <strong><?= htmlspecialchars($kp['kategori'], ENT_QUOTES, 'UTF-8'); ?></strong>
                                                 <span class="status-badge"><?= htmlspecialchars($kp['status_komplain'], ENT_QUOTES, 'UTF-8'); ?></span>
                                             </div>
-                                            <p style="margin:0; color:#334155;"><?= htmlspecialchars($kp['deskripsi'], ENT_QUOTES, 'UTF-8'); ?></p>
-                                            <div style="margin-top:10px; padding:10px 12px; background:#ffffff; border-radius:8px; border:1px solid #e5ece8;">
-                                                <span style="display:block; font-size:12px; font-weight:600; color:#1f6f43; margin-bottom:2px;">
-                                                    Tanggapan Kebun (<?= htmlspecialchars($label_kebun, ENT_QUOTES, 'UTF-8'); ?>)
-                                                </span>
+                                            <p class="customer-complaint-description"><?= htmlspecialchars($kp['deskripsi'], ENT_QUOTES, 'UTF-8'); ?></p>
+                                            <div class="customer-complaint-response">
+                                                <span>Tanggapan Kebun (<?= htmlspecialchars($label_kebun, ENT_QUOTES, 'UTF-8'); ?>)</span>
                                                 <?php if (!empty($kp['tanggapan_penjual'])): ?>
-                                                    <p style="margin:0; color:#1f2933;"><?= htmlspecialchars($kp['tanggapan_penjual'], ENT_QUOTES, 'UTF-8'); ?></p>
+                                                    <p><?= htmlspecialchars($kp['tanggapan_penjual'], ENT_QUOTES, 'UTF-8'); ?></p>
                                                 <?php else: ?>
-                                                    <p style="margin:0; font-size:13px; color:#64748b;">Menunggu tanggapan dari pihak kebun.</p>
+                                                    <p>Menunggu tanggapan dari pihak kebun.</p>
                                                 <?php endif; ?>
                                             </div>
                                         </div>
@@ -494,23 +512,27 @@ $notifications = array_slice($notifications, 0, 3, true);
                             <?php endif; ?>
 
                             <?php if (in_array($order['status'], ['Dikirim', 'Selesai'], true)): ?>
-                                <details style="margin-top:12px;">
-                                    <summary style="cursor:pointer; color:#b91c1c; font-weight:600;">Ajukan Komplain Pesanan #<?= (int) $id_penjualan; ?></summary>
-                                    <form method="post" style="margin-top:10px; display:grid; gap:10px; background:#f8faf9; padding:14px; border-radius:10px;">
+                                <details class="customer-complaint-details">
+                                    <summary>Ajukan Komplain Pesanan #<?= (int) $id_penjualan; ?></summary>
+                                    <form method="post" class="customer-complaint-form">
                                         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
                                         <input type="hidden" name="id_penjualan" value="<?= (int) $id_penjualan; ?>">
                                         <label>Kategori Masalah
-                                            <select name="kategori" required>
+                                            <select name="kategori" class="customer-complaint-category" required>
                                                 <option value="Sayur layu / rusak saat diterima">Sayur layu / rusak saat diterima</option>
                                                 <option value="Berat kurang / tidak sesuai pesanan">Berat kurang / tidak sesuai pesanan</option>
                                                 <option value="Salah jenis sayuran / grade">Salah jenis sayuran / grade</option>
                                                 <option value="Kendala pengiriman kurir">Kendala pengiriman kurir</option>
+                                                <option value="__custom__">Lainnya — tulis kategori sendiri</option>
                                             </select>
                                         </label>
-                                        <label>Deskripsi Keluhan
-                                            <textarea name="deskripsi" rows="2" required placeholder="Jelaskan kondisi produk yang diterima..."></textarea>
+                                        <label class="customer-custom-category" hidden>Kategori Custom
+                                            <input type="text" name="kategori_custom" maxlength="100" placeholder="Contoh: Kemasan bocor">
                                         </label>
-                                        <button type="submit" name="kirim_komplain" value="1" class="form-submit" style="background:#b91c1c;">Kirim Komplain ke Kebun</button>
+                                        <label>Deskripsi Keluhan
+                                            <textarea name="deskripsi" rows="3" required placeholder="Jelaskan kondisi produk yang diterima..."></textarea>
+                                        </label>
+                                        <button type="submit" name="kirim_komplain" value="1" class="form-submit customer-complaint-submit">Kirim Komplain ke Kebun</button>
                                     </form>
                                 </details>
                             <?php endif; ?>
@@ -663,6 +685,74 @@ $notifications = array_slice($notifications, 0, 3, true);
                     totalEl.textContent = 'Rp ' + total.toLocaleString('id-ID');
                 });
             }
+        });
+
+        // Catalog search and sort
+        document.addEventListener('DOMContentLoaded', function () {
+            const catalogGrid = document.querySelector('.customer-product-grid');
+            const catalogSearch = document.getElementById('catalog-search-input');
+            const catalogSort = document.getElementById('catalog-sort-select');
+
+            if (catalogGrid && catalogSearch) {
+                const filterCatalog = function () {
+                    const query = catalogSearch.value.trim().toLowerCase();
+                    let visibleCount = 0;
+
+                    catalogGrid.querySelectorAll('.customer-product').forEach(function (card) {
+                        const matches = !query || (card.dataset.name || '').includes(query);
+                        card.hidden = !matches;
+                        if (matches) visibleCount += 1;
+                    });
+
+                    let emptyState = catalogGrid.querySelector('.catalog-no-results');
+                    if (visibleCount === 0) {
+                        if (!emptyState) {
+                            emptyState = document.createElement('div');
+                            emptyState.className = 'catalog-no-results';
+                            emptyState.innerHTML = '<strong>Produk tidak ditemukan</strong><span>Coba kata kunci tanaman yang berbeda.</span>';
+                            catalogGrid.appendChild(emptyState);
+                        }
+                        emptyState.hidden = false;
+                    } else if (emptyState) {
+                        emptyState.hidden = true;
+                    }
+                };
+
+                catalogSearch.addEventListener('input', filterCatalog);
+
+                if (catalogSort) {
+                    catalogSort.addEventListener('change', function () {
+                        const cards = Array.from(catalogGrid.querySelectorAll('.customer-product'));
+                        if (catalogSort.value === 'name') {
+                            cards.sort(function (a, b) { return (a.dataset.name || '').localeCompare(b.dataset.name || ''); });
+                        } else if (catalogSort.value === 'price-low') {
+                            cards.sort(function (a, b) { return (parseInt(a.dataset.price || '0', 10) - parseInt(b.dataset.price || '0', 10)); });
+                        } else {
+                            cards.sort(function (a, b) { return 0; });
+                        }
+
+                        cards.forEach(function (card) { catalogGrid.appendChild(card); });
+                    });
+                }
+            }
+        });
+
+        // Toggle custom complaint category input
+        document.querySelectorAll('select[name="kategori"]').forEach(function (select) {
+            select.addEventListener('change', function () {
+                const customCategory = this.closest('form').querySelector('.customer-custom-category');
+                const customInput = customCategory ? customCategory.querySelector('input[name="kategori_custom"]') : null;
+                if (this.value === '__custom__') {
+                    if (customCategory) customCategory.hidden = false;
+                    if (customInput) customInput.required = true;
+                } else {
+                    if (customCategory) customCategory.hidden = true;
+                    if (customInput) {
+                        customInput.required = false;
+                        customInput.value = '';
+                    }
+                }
+            });
         });
     </script>
 </body>
