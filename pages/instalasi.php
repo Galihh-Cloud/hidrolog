@@ -145,8 +145,7 @@ if (isset($_GET['edit'])) {
 }
 
 // ambil data dropdown sistem hidroponik & tabel instalasi (join)
-$filter_sistem = $is_admin ? '' : "WHERE id_user = $id_user_login OR id_user IS NULL";
-$result_sistem = mysqli_query($conn, "SELECT * FROM sistem_hidroponik $filter_sistem ORDER BY nama_sistem ASC");
+$result_sistem = mysqli_query($conn, "SELECT * FROM sistem_hidroponik ORDER BY nama_sistem ASC");
 $filter_instalasi = $is_admin ? '' : "WHERE instalasi.id_user = $id_user_login OR instalasi.id_user IS NULL";
 $result_instalasi = mysqli_query($conn, "SELECT instalasi.*, sistem_hidroponik.nama_sistem, users.nama AS nama_pemilik, users.nama_kebun 
                                          FROM instalasi 

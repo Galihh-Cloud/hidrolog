@@ -179,6 +179,26 @@ INSERT INTO `instalasi` (`id_instalasi`, `nama_instalasi`, `lokasi`, `kapasitas_
 -- --------------------------------------------------------
 
 --
+-- Table structure for table `langganan_petani`
+--
+
+CREATE TABLE `langganan_petani` (
+  `id_langganan` int NOT NULL,
+  `id_user` int NOT NULL,
+  `paket` enum('pro') NOT NULL DEFAULT 'pro',
+  `durasi_bulan` int NOT NULL,
+  `nominal` decimal(12,2) NOT NULL,
+  `metode_pembayaran` varchar(50) NOT NULL,
+  `bukti_pembayaran` varchar(255) NOT NULL,
+  `status_pembayaran` enum('Menunggu Konfirmasi','Lunas','Ditolak') NOT NULL DEFAULT 'Menunggu Konfirmasi',
+  `catatan` text,
+  `dibuat_pada` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `disetujui_pada` timestamp NULL DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- --------------------------------------------------------
+
+--
 -- Table structure for table `media_tanam`
 --
 
@@ -460,7 +480,9 @@ CREATE TABLE `users` (
   `kontak` varchar(50) DEFAULT NULL,
   `alamat_kebun` text,
   `foto_profil` varchar(255) DEFAULT NULL,
-  `status_akun` enum('pending_mitra','mitra_aktif','beku_jualan') NOT NULL DEFAULT 'pending_mitra'
+  `status_akun` enum('pending_mitra','mitra_aktif','beku_jualan') NOT NULL DEFAULT 'pending_mitra',
+  `paket_langganan` enum('gratis','pro') NOT NULL DEFAULT 'gratis',
+  `pro_berlaku_hingga` date DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 --
@@ -524,6 +546,13 @@ ALTER TABLE `instalasi`
   ADD PRIMARY KEY (`id_instalasi`),
   ADD KEY `id_sistem` (`id_sistem`),
   ADD KEY `fk_instalasi_petani` (`id_user`);
+
+--
+-- Indexes for table `langganan_petani`
+--
+ALTER TABLE `langganan_petani`
+  ADD PRIMARY KEY (`id_langganan`),
+  ADD KEY `id_user` (`id_user`);
 
 --
 -- Indexes for table `media_tanam`
@@ -642,6 +671,12 @@ ALTER TABLE `instalasi`
   MODIFY `id_instalasi` int NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=4;
 
 --
+-- AUTO_INCREMENT for table `langganan_petani`
+--
+ALTER TABLE `langganan_petani`
+  MODIFY `id_langganan` int NOT NULL AUTO_INCREMENT;
+
+--
 -- AUTO_INCREMENT for table `monitoring_nutrisi`
 --
 ALTER TABLE `monitoring_nutrisi`
@@ -725,6 +760,12 @@ ALTER TABLE `detail_penjualan`
 ALTER TABLE `instalasi`
   ADD CONSTRAINT `fk_instalasi_petani` FOREIGN KEY (`id_user`) REFERENCES `users` (`id_user`) ON DELETE SET NULL,
   ADD CONSTRAINT `instalasi_ibfk_1` FOREIGN KEY (`id_sistem`) REFERENCES `sistem_hidroponik` (`id_sistem`);
+
+--
+-- Constraints for table `langganan_petani`
+--
+ALTER TABLE `langganan_petani`
+  ADD CONSTRAINT `langganan_petani_ibfk_1` FOREIGN KEY (`id_user`) REFERENCES `users` (`id_user`) ON DELETE CASCADE;
 
 --
 -- Constraints for table `media_tanam`
